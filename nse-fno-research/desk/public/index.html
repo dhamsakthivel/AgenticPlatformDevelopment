@@ -162,7 +162,9 @@
     .chart-card { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; min-width: 0; }
     .chart-card h3 { font-family: Palatino, Georgia, serif; font-weight: 500; font-size: 16px; margin: 0 0 6px; }
     .chart-card svg { width: 100%; height: auto; display: block; }
-    .chart-card p { margin: 6px 0 0; }
+    .chart-card p, .sector-map p { margin: 6px 0 0; }
+    .sector-map { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; margin-top: 12px; }
+    .sector-map svg { width: 100%; height: auto; display: block; }
     .news-list a { color: var(--ink); }
     .news-list span { display: block; color: var(--muted); font-size: 12px; }
     @media (max-width: 860px) {
@@ -200,6 +202,7 @@
         <button type="button" class="secondary" id="premarket">Premarket</button>
         <button type="button" class="secondary" id="range">52-week</button>
         <button type="button" class="secondary" id="patterns">Patterns</button>
+        <button type="button" class="secondary" id="sectors">Sectors</button>
       </div>
       <div class="chips" id="chips"></div>
       <form id="ask-form" class="ask">
@@ -318,6 +321,7 @@
     let premarketPayload = null;
     let rangePayload = null;
     let patternPayload = null;
+    let sectorPayload = null;
     let viewToken = 0;
     function premarketTable(title, rows) {
       const body = (rows || []).map((row, index) => `
@@ -1370,6 +1374,186 @@
     }).catch(() => {
       statusEl.textContent = "Desk status unavailable. Stop the window with Ctrl+C and run npm run desk again.";
     });
+    function phaseClass(phase) {
+      if (phase === "Leading" || phase === "Improving") return "up-text";
+      if (phase === "Weakening" || phase === "Lagging") return "down-text";
+      return "";
+    }
+    function averageCell(value) {
+      if (value === null || value === undefined) return "<td>—</td>";
+      return `<td class="${value ? "up-text" : "down-text"}">${value ? "Above" : "Below"}</td>`;
+    }
+    function sectorMap(report) {
+      const points = (report.sectors || []).filter((sector) => sector.rsWeek !== null && sector.rsQuarter !== null);
+      if (!points.length) return "";
+      const width = 760;
+      const height = 460;
+      const pad = { l: 58, r: 18, t: 28, b: 40 };
+      let minX = 0;
+      let maxX = 0;
+      let minY = 0;
+      let maxY = 0;
+      for (const point of points) {
+        minX = Math.min(minX, point.rsQuarter);
+        maxX = Math.max(maxX, point.rsQuarter);
+        minY = Math.min(minY, point.rsWeek);
+        maxY = Math.max(maxY, point.rsWeek);
+      }
+      const xPad = Math.max(1, (maxX - minX) * 0.16);
+      const yPad = Math.max(0.5, (maxY - minY) * 0.18);
+      minX -= xPad;
+      maxX += xPad;
+      minY -= yPad;
+      maxY += yPad;
+      const x = (value) => pad.l + ((value - minX) / (maxX - minX || 1)) * (width - pad.l - pad.r);
+      const y = (value) => pad.t + (1 - (value - minY) / (maxY - minY || 1)) * (height - pad.t - pad.b);
+      const fixed = (value) => Number(value).toFixed(1);
+      const zeroX = x(0);
+      const zeroY = y(0);
+      const placed = [];
+      const marks = points.map((point) => {
+        const cx = x(point.rsQuarter);
+        const cy = y(point.rsWeek);
+        let ly = cy - 11;
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          const crowded = placed.some((item) => Math.abs(item.x - cx) < 70 && Math.abs(item.y - ly) < 13);
+          if (!crowded) break;
+          ly += cy < zeroY ? 13 : -13;
+        }
+        placed.push({ x: cx, y: ly });
+        const tone = phaseClass(point.phase) === "down-text" ? "var(--down)" : "var(--up)";
+        return `<g><title>${escapeHtml(point.sector)}: week ${signed(point.rsWeek)} pts, quarter ${signed(point.rsQuarter)} pts</title><circle cx="${fixed(cx)}" cy="${fixed(cy)}" r="4.5" fill="${tone}"></circle><text x="${fixed(cx)}" y="${fixed(Math.max(14, ly))}" text-anchor="middle" font-size="11" fill="var(--ink)">${escapeHtml(point.sector)}</text></g>`;
+      }).join("");
+      return `
+        <div class="sector-map">
+          <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Sector rotation versus ${escapeHtml(report.benchmark?.name || "the benchmark")}. Right is ahead on the quarter. Up is ahead on the week.">
+            <line x1="${fixed(zeroX)}" y1="${pad.t}" x2="${fixed(zeroX)}" y2="${height - pad.b}" stroke="var(--line)"></line>
+            <line x1="${pad.l}" y1="${fixed(zeroY)}" x2="${width - pad.r}" y2="${fixed(zeroY)}" stroke="var(--line)"></line>
+            <text x="${pad.l + 6}" y="${pad.t + 14}" font-size="12" fill="var(--muted)">Improving</text>
+            <text x="${width - pad.r - 6}" y="${pad.t + 14}" text-anchor="end" font-size="12" fill="var(--muted)">Leading</text>
+            <text x="${pad.l + 6}" y="${height - pad.b - 8}" font-size="12" fill="var(--muted)">Lagging</text>
+            <text x="${width - pad.r - 6}" y="${height - pad.b - 8}" text-anchor="end" font-size="12" fill="var(--muted)">Weakening</text>
+            ${marks}
+            <text x="${pad.l}" y="${height - 12}" font-size="11" fill="var(--muted)">Quarter ${signed(minX)}</text>
+            <text x="${width - pad.r}" y="${height - 12}" text-anchor="end" font-size="11" fill="var(--muted)">Quarter ${signed(maxX)}</text>
+            <text x="6" y="${fixed(y(maxY))}" font-size="11" fill="var(--muted)">${signed(maxY)}</text>
+            <text x="6" y="${fixed(y(minY))}" font-size="11" fill="var(--muted)">${signed(minY)}</text>
+          </svg>
+          <p class="hint">Each dot is one sector. Right of the upright line, the quarter is ahead of the ${escapeHtml(report.benchmark?.name || "benchmark")}. Above the level line, the week is ahead. The numbers are percentage points versus that benchmark.</p>
+        </div>`;
+    }
+    function sectorRows(sectors) {
+      return (sectors || []).map((sector) => `
+        <tr>
+          <td><button type="button" class="link" data-sector="${escapeHtml(sector.sector)}">${escapeHtml(sector.sector)}</button></td>
+          <td class="${phaseClass(sector.phase)}">${escapeHtml(sector.phase)}</td>
+          <td>${num(sector.count, 0)}</td>
+          <td class="${changeClass(sector.day)}">${signed(sector.day)}%</td>
+          <td class="${changeClass(sector.week)}">${signed(sector.week)}%</td>
+          <td class="${changeClass(sector.month)}">${signed(sector.month)}%</td>
+          <td class="${changeClass(sector.quarter)}">${signed(sector.quarter)}%</td>
+          <td class="${changeClass(sector.rsWeek)}">${signed(sector.rsWeek)}</td>
+          <td class="${changeClass(sector.rsQuarter)}">${signed(sector.rsQuarter)}</td>
+          <td>${num(sector.above20, 0)}/${num(sector.count, 0)}</td>
+          <td>${num(sector.above50, 0)}/${num(sector.count, 0)}</td>
+          <td>${num(sector.advances, 0)} up · ${num(sector.declines, 0)} down</td>
+        </tr>`).join("");
+    }
+    function sectorNameRows(rows) {
+      const body = (rows || []).map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button></td>
+          <td>${escapeHtml(row.name || "")}</td>
+          <td>${escapeHtml(row.sector)}</td>
+          <td>${num(row.close)}</td>
+          <td class="${changeClass(row.day)}">${signed(row.day)}%</td>
+          <td class="${changeClass(row.week)}">${signed(row.week)}%</td>
+          <td class="${changeClass(row.month)}">${signed(row.month)}%</td>
+          <td class="${changeClass(row.quarter)}">${signed(row.quarter)}%</td>
+          ${averageCell(row.above20)}
+          ${averageCell(row.above50)}
+        </tr>`).join("");
+      return body || "<tr><td colspan='10'>None in this list.</td></tr>";
+    }
+    function paintSectors(report) {
+      sectorPayload = report;
+      const bench = report.benchmark || {};
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Sector rotation</h2>
+            <p class="sub">${num((report.names || []).length, 0)} of ${num(report.scanned, 0)} F&O names · ${num((report.sectors || []).length, 0)} sectors · daily bars through ${escapeHtml(report.asOf || "the last session")}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-sectors">Refresh</button>
+        </div>
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        <p class="hint">${escapeHtml(bench.name || "Benchmark")} day ${signed(bench.day)}%, week ${signed(bench.week)}%, month ${signed(bench.month)}%, quarter ${signed(bench.quarter)}%.</p>
+        <div class="metrics">
+          <div class="metric"><b class="up-text">${num(report.counts?.leading, 0)}</b><span>Leading</span></div>
+          <div class="metric"><b class="up-text">${num(report.counts?.improving, 0)}</b><span>Improving</span></div>
+          <div class="metric"><b class="down-text">${num(report.counts?.weakening, 0)}</b><span>Weakening</span></div>
+          <div class="metric"><b class="down-text">${num(report.counts?.lagging, 0)}</b><span>Lagging</span></div>
+        </div>
+        ${sectorMap(report)}
+        <h2>Sectors</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Sector</th><th>Rotation</th><th>Names</th><th>Day</th><th>Week</th><th>Month</th><th>Quarter</th><th>Week vs benchmark</th><th>Quarter vs benchmark</th><th>Above 20-day</th><th>Above 50-day</th><th>Last session</th></tr></thead>
+            <tbody>${sectorRows(report.sectors) || "<tr><td colspan='12'>No sector returned a move.</td></tr>"}</tbody>
+          </table>
+        </div>
+        <h2 id="sector-names">All F&amp;O names</h2>
+        <div class="row" style="margin-top: 12px;">
+          <input id="sector-find" type="text" placeholder="Find a name or a sector" autocomplete="off" maxlength="40" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Name</th><th>Sector</th><th>Last</th><th>Day</th><th>Week</th><th>Month</th><th>Quarter</th><th>20-day</th><th>50-day</th></tr></thead>
+            <tbody id="sector-body">${sectorNameRows(report.names)}</tbody>
+          </table>
+        </div>
+        ${report.missed ? `<p class="hint">${num(report.missed, 0)} names did not return a daily close.</p>` : ""}`;
+      board.querySelector("#refresh-sectors")?.addEventListener("click", () => loadSectors(true));
+      const applyFilter = (query) => {
+        const rows = (report.names || []).filter((row) => !query || `${row.symbol} ${row.name} ${row.sector}`.toUpperCase().includes(query));
+        const body = board.querySelector("#sector-body");
+        if (body) body.innerHTML = sectorNameRows(rows);
+        wireSymbols();
+      };
+      board.querySelector("#sector-find")?.addEventListener("input", (event) => applyFilter(event.target.value.trim().toUpperCase()));
+      board.querySelectorAll("[data-sector]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const input = board.querySelector("#sector-find");
+          if (input) input.value = button.dataset.sector || "";
+          applyFilter((button.dataset.sector || "").toUpperCase());
+          board.querySelector("#sector-names")?.scrollIntoView({ block: "start" });
+        });
+      });
+      wireSymbols();
+    }
+    async function loadSectors(fresh) {
+      const token = ++viewToken;
+      if (!fresh && sectorPayload?.sectors) {
+        paintSectors(sectorPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Ranking every F&O sector against the Nifty…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading sector rotation…";
+      try {
+        const response = await fetch(fresh ? "/api/sectors?fresh=1" : "/api/sectors", { signal: AbortSignal.timeout(120000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The sector rotation did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Sector rotation is loaded. Open a name for the full board.";
+        paintSectors(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The sector rotation did not answer in time." : (error.message || "The sector rotation did not answer."))}</p>`;
+      }
+    }
     document.querySelector("#gate").addEventListener("click", () => loadGate(false));
     document.querySelector("#home").addEventListener("click", () => loadScan(false));
     document.querySelector("#morning").addEventListener("click", () => loadMorning(false));
@@ -1377,6 +1561,7 @@
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
+    document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
     loadGate(false);
   </script>
 </body>

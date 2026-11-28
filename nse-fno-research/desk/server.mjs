@@ -258,6 +258,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/sectors") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runSectors();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readSectors();
+      const sectors = await loadModule("bot/lib/sectors.ts");
+      if (!saved || saved.ruleVersion !== sectors.SECTOR_RULE || rangeStale(saved)) {
+        const report = await runSectors();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      sendJson(res, 200, saved);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/range") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runRange();
@@ -549,6 +565,35 @@ async function runPatterns() {
     patternRun = null;
   });
   return patternRun;
+}
+
+const sectorFile = path.join(here, ".cache", "sectors-latest.json");
+let sectorRun = null;
+
+function readSectors() {
+  try {
+    return JSON.parse(readFileSync(sectorFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeSectors(body) {
+  mkdirSync(path.dirname(sectorFile), { recursive: true });
+  writeFileSync(sectorFile, JSON.stringify(body));
+}
+
+async function runSectors() {
+  if (sectorRun) return sectorRun;
+  sectorRun = (async () => {
+    const sectors = await loadModule("bot/lib/sectors.ts");
+    const report = await sectors.sectorReport();
+    if (report.ok) writeSectors({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    sectorRun = null;
+  });
+  return sectorRun;
 }
 
 const directionFile = path.join(here, ".cache", "direction-latest.json");
