@@ -194,6 +194,7 @@
         <button type="button" class="secondary" id="direction">Direction</button>
         <button type="button" class="secondary" id="premarket">Premarket</button>
         <button type="button" class="secondary" id="range">52-week</button>
+        <button type="button" class="secondary" id="patterns">Patterns</button>
       </div>
       <div class="chips" id="chips"></div>
       <form id="ask-form" class="ask">
@@ -311,6 +312,7 @@
     let directionPayload = null;
     let premarketPayload = null;
     let rangePayload = null;
+    let patternPayload = null;
     let viewToken = 0;
     function premarketTable(title, rows) {
       const body = (rows || []).map((row, index) => `
@@ -709,6 +711,79 @@
       } catch (error) {
         if (token !== viewToken) return;
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The 52-week range did not answer in time." : (error.message || "The 52-week range did not answer."))}</p>`;
+      }
+    }
+    function paintPatterns(report) {
+      const book = new Map((directionPayload?.book || []).map((row) => [row.symbol, row]));
+      const blocks = (report.patterns || []).map((pattern) => {
+        const rows = (pattern.hits || []).map((hit) => {
+          const futures = book.get(hit.symbol);
+          const futuresText = futures ? `${escapeHtml(futures.reading)} · ${signed(futures.priceChange)}%` : "—";
+          return `
+            <tr>
+              <td><button type="button" class="link" data-symbol="${escapeHtml(hit.symbol)}">${escapeHtml(hit.symbol)}</button></td>
+              <td>${escapeHtml(hit.sector)}</td>
+              <td>${escapeHtml(hit.status)}</td>
+              <td>${num(hit.close)}</td>
+              <td>${num(hit.trigger)}</td>
+              <td class="${changeClass(hit.distance)}">${signed(hit.distance)}%</td>
+              <td>${futuresText}</td>
+              <td>${escapeHtml(hit.detail)}</td>
+            </tr>`;
+        }).join("");
+        const side = pattern.side === "Up" ? "higher" : "lower";
+        return `
+          <h2>${pattern.rank}. ${escapeHtml(pattern.name)}</h2>
+          <p class="hint">${num(pattern.reachedFivePercent, 0)}% of the published trades moved at least 5% ${side} before reversing. Break-even failure rate ${num(pattern.failureRate, 0)}%. ${escapeHtml(pattern.averageMove)}. ${escapeHtml(pattern.sample)}. <a href="${escapeHtml(pattern.source)}" target="_blank" rel="noopener noreferrer">Source</a></p>
+          <p class="hint">${escapeHtml(pattern.rule)} ${pattern.matched > (pattern.hits || []).length ? `Showing ${(pattern.hits || []).length} of ${pattern.matched}.` : `${num(pattern.matched, 0)} names match.`}</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Symbol</th><th>Sector</th><th>Status</th><th>Last</th><th>Trigger</th><th>From trigger</th><th>Last futures</th><th>Trace</th></tr></thead>
+              <tbody>${rows || "<tr><td colspan='8'>No F&O name has this pattern inside the follow-up window.</td></tr>"}</tbody>
+            </table>
+          </div>`;
+      }).join("");
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Pattern trace</h2>
+            <p class="sub">${num(report.scanned, 0)} F&O names · daily bars through ${escapeHtml(report.asOf || "the last session")}${report.missed ? ` · ${num(report.missed, 0)} charts missing` : ""}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-patterns">Refresh</button>
+        </div>
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        ${blocks}`;
+      board.querySelector("#refresh-patterns")?.addEventListener("click", () => loadPatterns(true));
+      wireSymbols();
+    }
+    async function loadPatterns(fresh) {
+      const token = ++viewToken;
+      if (!fresh && patternPayload?.patterns) {
+        paintPatterns(patternPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Tracing the five patterns across the F&O book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Tracing chart patterns…";
+      try {
+        const response = await fetch(fresh ? "/api/patterns?fresh=1" : "/api/patterns", { signal: AbortSignal.timeout(120000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The pattern trace did not load.")}</p>`;
+          return;
+        }
+        patternPayload = payload;
+        try {
+          directionPayload = await loadJson("/api/direction", false);
+        } catch {
+          directionPayload = directionPayload;
+        }
+        if (token !== viewToken) return;
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Pattern trace is loaded. Open a name for the full board.";
+        paintPatterns(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The pattern trace did not answer in time." : (error.message || "The pattern trace did not answer."))}</p>`;
       }
     }
     async function loadPremarket(fresh) {
@@ -1195,6 +1270,7 @@
     document.querySelector("#direction").addEventListener("click", () => loadDirection(false));
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
+    document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     loadGate(false);
   </script>
 </body>

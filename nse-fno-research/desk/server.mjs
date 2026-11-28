@@ -242,6 +242,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/patterns") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runPatterns();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readPatterns();
+      const patterns = await loadModule("bot/lib/patterns.ts");
+      if (!saved || saved.ruleVersion !== patterns.PATTERN_RULE || rangeStale(saved)) {
+        const report = await runPatterns();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      sendJson(res, 200, saved);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/range") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runRange();
@@ -504,6 +520,35 @@ async function runRange() {
     rangeRun = null;
   });
   return rangeRun;
+}
+
+const patternFile = path.join(here, ".cache", "patterns-latest.json");
+let patternRun = null;
+
+function readPatterns() {
+  try {
+    return JSON.parse(readFileSync(patternFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writePatterns(body) {
+  mkdirSync(path.dirname(patternFile), { recursive: true });
+  writeFileSync(patternFile, JSON.stringify(body));
+}
+
+async function runPatterns() {
+  if (patternRun) return patternRun;
+  patternRun = (async () => {
+    const patterns = await loadModule("bot/lib/patterns.ts");
+    const report = await patterns.patternReport();
+    if (report.ok) writePatterns({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    patternRun = null;
+  });
+  return patternRun;
 }
 
 const directionFile = path.join(here, ".cache", "direction-latest.json");
