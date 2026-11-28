@@ -7,7 +7,7 @@ import { fnoBook } from "./morning";
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-export const PATTERN_RULE = 5;
+export const PATTERN_RULE = 6;
 const WING = 4;
 const RECENT = 15;
 const EXTENDED = 0.08;
@@ -16,6 +16,16 @@ const LIST = 5;
 
 export type PatternSide = "Up" | "Down";
 export type PatternStatus = "Confirmed" | "Forming";
+
+export type PatternPoint = { index: number; price: number; label?: string };
+
+export type PatternChart = {
+  bars: { date: string; high: number; low: number; close: number }[];
+  shape: PatternPoint[];
+  neckline: { from: number; to: number; fromPrice: number; toPrice: number } | null;
+  triggerFrom: number;
+  trigger: number;
+};
 
 export type PatternHit = {
   symbol: string;
@@ -26,6 +36,7 @@ export type PatternHit = {
   trigger: number;
   distance: number;
   detail: string;
+  chart: PatternChart;
 };
 
 export type PatternSection = {
@@ -59,7 +70,8 @@ export type PatternReport = {
 export type PatternFailure = { ok: false; error: string };
 
 type Bar = { date: string; high: number; low: number; close: number };
-type HitDraft = PatternHit & { score: number };
+type HitDraft = Omit<PatternHit, "chart"> & { score: number; chart?: PatternChart };
+type ShapePoint = { at: number; price: number; label?: string };
 
 const CATALOG: Omit<PatternSection, "matched" | "hits" | "roster">[] = [
   {
@@ -175,6 +187,43 @@ function extreme(bars: Bar[], from: number, to: number, field: "high" | "low"): 
   return at;
 }
 
+function attachChart(
+  hit: HitDraft,
+  bars: Bar[],
+  start: number,
+  shape: ShapePoint[],
+  neckline: { a: number; b: number; ap: number; bp: number } | null,
+  triggerFrom: number,
+): void {
+  const from = Math.max(0, start - 4);
+  const last = bars.length - from - 1;
+  const shift = (index: number) => Math.max(0, Math.min(last, index - from));
+  const seen = new Map<number, ShapePoint>();
+  for (const point of shape) {
+    const prev = seen.get(point.at);
+    if (!prev || point.label) seen.set(point.at, point);
+  }
+  const ordered = [...seen.values()].sort((a, b) => a.at - b.at);
+  hit.chart = {
+    bars: bars.slice(from).map((bar) => ({
+      date: bar.date,
+      high: round(bar.high),
+      low: round(bar.low),
+      close: round(bar.close),
+    })),
+    shape: ordered.map((point) => ({
+      index: shift(point.at),
+      price: round(point.price),
+      ...(point.label ? { label: point.label } : {}),
+    })),
+    neckline: neckline
+      ? { from: shift(neckline.a), to: shift(neckline.b), fromPrice: round(neckline.ap), toPrice: round(neckline.bp) }
+      : null,
+    triggerFrom: shift(triggerFrom),
+    trigger: hit.trigger,
+  };
+}
+
 function live(bars: Bar[], confirm: number, trigger: number, side: PatternSide, detail: string, symbol: string, sector: string): HitDraft | null {
   const last = bars.length - 1;
   const close = bars[last].close;
@@ -248,6 +297,13 @@ function doubleBottom(bars: Bar[], symbol: string, sector: string): HitDraft | n
         : `Lows ${round(lowA)} and ${round(lowB)}, peak ${round(trigger)}. The peak has not been closed above.`;
       const hit = live(bars, confirm, trigger, "Up", detail, symbol, sector);
       if (hit?.status === "Forming" && bars.length - 1 - second > 25) continue;
+      if (hit) {
+        attachChart(hit, bars, first, [
+          { at: first, price: lowA, label: "Low" },
+          { at: peak, price: trigger, label: "Peak" },
+          { at: second, price: lowB, label: "Low" },
+        ], null, peak);
+      }
       if (hit && (!best || hit.score > best.score)) best = hit;
     }
   }
@@ -290,6 +346,13 @@ function doubleTop(bars: Bar[], symbol: string, sector: string): HitDraft | null
         : `Highs ${round(highA)} and ${round(highB)}, valley ${round(trigger)}. The valley has not been closed under.`;
       const hit = live(bars, confirm, trigger, "Down", detail, symbol, sector);
       if (hit?.status === "Forming" && bars.length - 1 - second > 25) continue;
+      if (hit) {
+        attachChart(hit, bars, first, [
+          { at: first, price: highA, label: "High" },
+          { at: valley, price: trigger, label: "Valley" },
+          { at: second, price: highB, label: "High" },
+        ], null, valley);
+      }
       if (hit && (!best || hit.score > best.score)) best = hit;
     }
   }
@@ -368,6 +431,19 @@ function shoulders(
           : `Shoulders ${round(leftPx)} and ${round(rightPx)}, head ${round(headPx)}. ${neck} at ${round(trigger)}. That close has not printed.`;
         const hit = live(bars, confirm, trigger, side, detail, symbol, sector);
         if (hit?.status === "Forming" && bars.length - 1 - rs > 25) continue;
+        if (hit) {
+          const end = confirm >= 0 ? confirm : bars.length - 1;
+          const span = rightArm - leftArm;
+          const neckEnd = span === 0 ? armB : armA + ((armB - armA) * (end - leftArm)) / span;
+          const usesArmpit = field === "low" ? rising : !rising;
+          attachChart(hit, bars, ls, [
+            { at: ls, price: leftPx, label: "Shoulder" },
+            { at: leftArm, price: armA, label: "Neck" },
+            { at: hd, price: headPx, label: "Head" },
+            { at: rightArm, price: armB, label: "Neck" },
+            { at: rs, price: rightPx, label: "Shoulder" },
+          ], { a: leftArm, b: end, ap: armA, bp: neckEnd }, usesArmpit ? rightArm : end);
+        }
         if (hit && (!best || hit.score > best.score)) best = hit;
       }
     }
@@ -434,6 +510,19 @@ function cup(bars: Bar[], symbol: string, sector: string): HitDraft | null {
         : `Cup low ${round(cupLow)}, right rim ${round(rightPx)}, handle low ${round(bars[handleLowAt].low)}. A close above ${round(trigger)} has not printed.`;
       const hit = live(bars, confirm, trigger, "Up", detail, symbol, sector);
       if (hit?.status === "Forming" && bars.length - 1 - handleLowAt > 20) continue;
+      if (hit) {
+        const shape: ShapePoint[] = [{ at: left, price: leftPx, label: "Rim" }];
+        for (let step = 1; step < 5; step += 1) {
+          const at = Math.round(left + ((right - left) * step) / 5);
+          if (at !== lowAt && at !== right) shape.push({ at, price: bars[at].low });
+        }
+        shape.push(
+          { at: lowAt, price: cupLow, label: "Cup" },
+          { at: right, price: rightPx, label: "Rim" },
+          { at: handleLowAt, price: bars[handleLowAt].low, label: "Handle" },
+        );
+        attachChart(hit, bars, left, shape, null, right);
+      }
       if (hit && (!best || hit.score > best.score)) best = hit;
     }
   }
@@ -493,7 +582,10 @@ async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<voi
 }
 
 function orderedHits(hits: HitDraft[]): PatternHit[] {
-  return [...hits].sort((a, b) => b.score - a.score).map(({ score: _score, ...hit }) => hit);
+  return [...hits]
+    .filter((hit): hit is HitDraft & { chart: PatternChart } => hit.chart !== undefined)
+    .sort((a, b) => b.score - a.score)
+    .map(({ score: _score, ...hit }) => hit);
 }
 
 export async function patternReport(): Promise<PatternReport | PatternFailure> {

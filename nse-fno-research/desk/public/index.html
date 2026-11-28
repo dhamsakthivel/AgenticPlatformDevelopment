@@ -158,12 +158,17 @@
     tr.atm { background: var(--range-bg); }
     .news-list { list-style: none; padding: 0; margin: 8px 0 0; }
     .news-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    .chart-card { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; min-width: 0; }
+    .chart-card h3 { font-family: Palatino, Georgia, serif; font-weight: 500; font-size: 16px; margin: 0 0 6px; }
+    .chart-card svg { width: 100%; height: auto; display: block; }
+    .chart-card p { margin: 6px 0 0; }
     .news-list a { color: var(--ink); }
     .news-list span { display: block; color: var(--muted); font-size: 12px; }
     @media (max-width: 860px) {
       main { grid-template-columns: 1fr; }
       aside { border-right: 0; border-bottom: 1px solid var(--line); }
-      .metrics, .metrics.three { grid-template-columns: repeat(2, 1fr); }
+      .metrics, .metrics.three, .chart-grid { grid-template-columns: 1fr; }
       header { padding: 16px; }
       section.board { padding: 16px; }
       .price { font-size: 32px; }
@@ -713,6 +718,54 @@
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The 52-week range did not answer in time." : (error.message || "The 52-week range did not answer."))}</p>`;
       }
     }
+    function patternSvg(hit, side, title) {
+      const chart = hit.chart;
+      const bars = chart?.bars || [];
+      if (!bars.length) return "";
+      const width = 680;
+      const height = 250;
+      const pad = { l: 62, r: 14, t: 22, b: 34 };
+      let min = chart.trigger;
+      let max = chart.trigger;
+      for (const bar of bars) {
+        min = Math.min(min, bar.low);
+        max = Math.max(max, bar.high);
+      }
+      const padY = (max - min || 1) * 0.08;
+      min -= padY;
+      max += padY;
+      const ySpan = max - min || 1;
+      const x = (index) => pad.l + (bars.length === 1 ? 0 : (index / (bars.length - 1)) * (width - pad.l - pad.r));
+      const y = (price) => pad.t + (1 - (price - min) / ySpan) * (height - pad.t - pad.b);
+      const fixed = (value) => Number(value).toFixed(1);
+      const sticks = bars.map((bar, index) => `<line x1="${fixed(x(index))}" y1="${fixed(y(bar.high))}" x2="${fixed(x(index))}" y2="${fixed(y(bar.low))}" stroke="var(--muted)" stroke-width="1"/>`).join("");
+      const closes = bars.map((bar, index) => `${index ? "L" : "M"}${fixed(x(index))},${fixed(y(bar.close))}`).join("");
+      const shape = (chart.shape || []).map((point, index) => `${index ? "L" : "M"}${fixed(x(point.index))},${fixed(y(point.price))}`).join("");
+      const tone = side === "Up" ? "var(--up)" : "var(--down)";
+      const labels = (chart.shape || []).filter((point) => point.label).map((point) => `<text x="${fixed(x(point.index))}" y="${fixed(Math.max(12, y(point.price) - 8))}" text-anchor="middle" font-size="11" fill="var(--ink)">${escapeHtml(point.label)}</text>`).join("");
+      const neck = chart.neckline
+        ? `<line x1="${fixed(x(chart.neckline.from))}" y1="${fixed(y(chart.neckline.fromPrice))}" x2="${fixed(x(chart.neckline.to))}" y2="${fixed(y(chart.neckline.toPrice))}" stroke="var(--ink)" stroke-width="1.5"/>`
+        : "";
+      const triggerFrom = Math.max(0, Math.min(bars.length - 1, chart.triggerFrom || 0));
+      const lastDate = bars[bars.length - 1].date;
+      return `
+        <article class="chart-card">
+          <h3><button type="button" class="link" data-symbol="${escapeHtml(hit.symbol)}">${escapeHtml(hit.symbol)}</button> · ${escapeHtml(title)}</h3>
+          <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(hit.symbol)} daily chart with ${escapeHtml(title)} drawn, through ${escapeHtml(lastDate)}">
+            ${sticks}
+            <path d="${closes}" fill="none" stroke="var(--ink)" stroke-width="1.25"/>
+            <path d="${shape}" fill="none" stroke="${tone}" stroke-width="2"/>
+            ${neck}
+            <line x1="${fixed(x(triggerFrom))}" y1="${fixed(y(chart.trigger))}" x2="${fixed(x(bars.length - 1))}" y2="${fixed(y(chart.trigger))}" stroke="${tone}" stroke-width="1.25" stroke-dasharray="4 3"/>
+            ${labels}
+            <text x="${pad.l - 6}" y="${fixed(y(max))}" text-anchor="end" font-size="11" fill="var(--muted)">${num(max)}</text>
+            <text x="${pad.l - 6}" y="${fixed(y(min))}" text-anchor="end" font-size="11" fill="var(--muted)">${num(min)}</text>
+            <text x="${fixed(x(0))}" y="${height - 10}" font-size="11" fill="var(--muted)">${escapeHtml(bars[0].date)}</text>
+            <text x="${fixed(x(bars.length - 1))}" y="${height - 10}" text-anchor="end" font-size="11" fill="var(--muted)">${escapeHtml(lastDate)}</text>
+          </svg>
+          <p class="hint">Daily high, low, and close in rupees. The coloured line is the pattern. The dashed line is the trigger at ${num(chart.trigger)}. Source: Yahoo Finance.</p>
+        </article>`;
+    }
     function patternCall(pattern, hit, futures) {
       const reading = futures?.reading;
       if (hit.status === "Confirmed" && pattern.side === "Up" && reading === "New longs") {
@@ -750,6 +803,7 @@
         const empty = name === "Buy"
           ? "No confirmed upward pattern has new longs on the last futures session."
           : "No confirmed downward pattern has new shorts on the last futures session.";
+        const charts = calls.filter((row) => row.call.name === name).map((row) => patternSvg(row.hit, row.pattern.side, row.pattern.name)).join("");
         return `
           <h2>${title}</h2>
           <div class="table-wrap">
@@ -757,7 +811,8 @@
               <thead><tr><th>Call</th><th>Symbol</th><th>Pattern</th><th>Last</th><th>Trigger</th><th>From trigger</th><th>Last futures</th><th>Why</th></tr></thead>
               <tbody>${rows || `<tr><td colspan="8">${empty}</td></tr>`}</tbody>
             </table>
-          </div>`;
+          </div>
+          ${charts ? `<div class="chart-grid">${charts}</div>` : ""}`;
       };
       const blocks = (report.patterns || []).map((pattern) => {
         const rows = (pattern.hits || []).map((hit) => {
@@ -788,7 +843,8 @@
               <thead><tr><th>Call</th><th>Symbol</th><th>Sector</th><th>Status</th><th>Last</th><th>Trigger</th><th>From trigger</th><th>Last futures</th><th>Trace</th></tr></thead>
               <tbody>${rows || "<tr><td colspan='9'>No F&O name has this pattern inside the follow-up window.</td></tr>"}</tbody>
             </table>
-          </div>`;
+          </div>
+          ${(pattern.hits || []).some((hit) => hit.chart) ? `<div class="chart-grid">${(pattern.hits || []).map((hit) => patternSvg(hit, pattern.side, pattern.name)).join("")}</div>` : ""}`;
       }).join("");
       board.innerHTML = `
         <div class="head">
