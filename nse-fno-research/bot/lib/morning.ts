@@ -8,7 +8,7 @@ const IST_MS = (5 * 60 + 30) * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export const MORNING_RULE = 2;
+export const MORNING_RULE = 3;
 
 const BOOKS = `
 Financial Svc|360ONE|360 One
@@ -288,7 +288,9 @@ export type MorningSector = {
 
 export type MorningHeadline = { source: string; title: string; url: string };
 
-export type MorningGlobal = { label: string; changePercent: number };
+export type MorningGlobal = { label: string; changePercent: number; level: number | null; asOf: string | null };
+
+type GiftPrint = { level: number; changePercent: number; points: number; asOf: string; expiry: string };
 
 export type MorningReport = {
   ok: true;
@@ -543,6 +545,39 @@ async function dealBook(): Promise<{ asOf: string | null; deals: MorningDeal[] }
   return { asOf, deals };
 }
 
+function giftStamp(raw: string): string {
+  const match = raw.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{2}:\d{2}))?$/);
+  if (!match) return raw;
+  const clock = match[4] ? `, ${match[4]} IST` : "";
+  return `${Number(match[1])} ${match[2]} ${match[3]}${clock}`;
+}
+
+async function giftQuote(): Promise<GiftPrint | null> {
+  try {
+    const response = await fetch("https://www.nseindia.com/api/marketStatus", {
+      headers: {
+        "user-agent": USER_AGENT,
+        accept: "application/json",
+        referer: "https://www.nseindia.com/",
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return null;
+    const body = await response.json() as { giftnifty?: Record<string, unknown> };
+    const row = body.giftnifty;
+    const level = num(row?.LASTPRICE);
+    const changePercent = num(row?.PERCHANGE);
+    const points = num(row?.DAYCHANGE);
+    if (!row || level === null || changePercent === null || points === null) return null;
+    const stamped = typeof row.TIMESTMP === "string" ? giftStamp(row.TIMESTMP) : null;
+    const expiry = typeof row.EXPIRYDATE === "string" ? giftStamp(row.EXPIRYDATE) : null;
+    if (!stamped) return null;
+    return { level: round(level, 2), changePercent: round(changePercent, 2), points: round(points, 2), asOf: stamped, expiry: expiry ?? "" };
+  } catch {
+    return null;
+  }
+}
+
 function returnsOf(closes: number[]): number[] {
   const out: number[] = [];
   for (let index = 1; index < closes.length; index += 1) {
@@ -583,10 +618,11 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
   try {
     const book = names();
     const bySymbol = new Map(book.map((name) => [name.symbol, name]));
-    const [bars, wires, tape] = await Promise.all([
+    const [bars, wires, tape, gift] = await Promise.all([
       prices([...book.map((name) => `${name.symbol}.NS`), ...GLOBALS.map((item) => item.symbol)]),
       headlines(),
       dealBook().catch(() => ({ asOf: null, deals: [] as MorningDeal[] })),
+      giftQuote(),
     ]);
     const fnoDeals = tape.deals.filter((deal) => bySymbol.has(deal.symbol));
     const dealsFor = new Map<string, MorningDeal[]>();
@@ -635,7 +671,12 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
       if (!closes) continue;
       const session = returnsOf(closes).slice(-1)[0];
       if (session === undefined) continue;
-      globals.push({ label: item.label, changePercent: round(session, 2) });
+      globals.push({ label: item.label, changePercent: round(session, 2), level: null, asOf: null });
+    }
+    if (gift) {
+      const row: MorningGlobal = { label: "Gift Nifty", changePercent: gift.changePercent, level: gift.level, asOf: gift.asOf };
+      const niftyAt = globals.findIndex((item) => item.label === "Nifty 50");
+      globals.splice(niftyAt + 1, 0, row);
     }
 
     const sectorMedian = new Map<string, number>();
@@ -735,6 +776,14 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
     const nasdaq = globals.find((item) => item.label === "Nasdaq");
     const nifty = globals.find((item) => item.label === "Nifty 50");
     if (nifty) themes.push(`Nifty 50 finished the last session ${nifty.changePercent >= 0 ? "up" : "down"} ${Math.abs(nifty.changePercent).toFixed(2)}%.`);
+    if (gift) {
+      const way = gift.changePercent > 0 ? "up" : gift.changePercent < 0 ? "down" : "unchanged";
+      const points = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(Math.abs(gift.points));
+      const level = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(gift.level);
+      const move = gift.changePercent === 0 ? way : `${way} ${Math.abs(gift.changePercent).toFixed(2)}% (${points} points)`;
+      const contract = gift.expiry ? `, expiry ${gift.expiry}` : "";
+      themes.push(`Gift Nifty last printed ${level} at ${gift.asOf}${contract}, ${move}. That is the NSE IX futures indication, not the cash close.`);
+    }
     if (nasdaq && nasdaq.changePercent <= -1.5) themes.push(`Nasdaq's last close was ${nasdaq.changePercent.toFixed(2)}%, after the Indian cash session. That is the overseas lead for IT and the higher-beta names.`);
     if (gold && Math.abs(gold.changePercent) >= 1.5) themes.push(`Gold's last close was ${gold.changePercent.toFixed(2)}%, after the Indian cash session. Muthoot and Manappuram carry gold collateral. Hindustan Zinc carries silver.`);
     if (strongest && weakest && strongest.sector !== weakest.sector) {
@@ -764,7 +813,7 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
       dealAsOf: tape.asOf,
       lead,
       sectors,
-      note: "Built at 08:45 IST on weekdays, before the 09:00 pre-open. Prices are the previous NSE session. Last 3 sessions are daily percent changes, oldest first. Bulk and block rows are the NSE disclosure file for that session. Prints below that disclosure are not in this brief. Headlines are the public market wires from Economic Times, Moneycontrol, Business Standard, and Mint. A Buy watch is a last session of +1% to +4% without a sell-side deal or a negative headline. A last session of +4% or more, or two strong up sessions in a row, is Do not chase. A Sell watch is a last session of −2% or worse when the sector, a sell-side deal, a negative headline, or three down sessions agree. Anything else is Stand aside. These labels are a research brief, not an order.",
+      note: "Built at 08:45 IST on weekdays, before the 09:00 pre-open. Prices are the previous NSE session. Gift Nifty is the latest Nifty futures print on NSE IX from the NSE market-status file, with its own previous-close change. It is not the cash close. Last 3 sessions are daily percent changes, oldest first. Bulk and block rows are the NSE disclosure file for that session. Prints below that disclosure are not in this brief. Headlines are the public market wires from Economic Times, Moneycontrol, Business Standard, and Mint. A Buy watch is a last session of +1% to +4% without a sell-side deal or a negative headline. A last session of +4% or more, or two strong up sessions in a row, is Do not chase. A Sell watch is a last session of −2% or worse when the sector, a sell-side deal, a negative headline, or three down sessions agree. Anything else is Stand aside. These labels are a research brief, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The morning brief failed.";

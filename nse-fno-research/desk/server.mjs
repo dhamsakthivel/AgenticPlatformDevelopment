@@ -214,6 +214,11 @@ const server = createServer(async (req, res) => {
         return;
       }
       const saved = readMorning();
+      if (saved && saved.ruleVersion !== morning.MORNING_RULE) {
+        const report = await runMorning();
+        sendJson(res, report.ok === false ? 502 : 200, { ...report, nextRunLabel });
+        return;
+      }
       if (!saved) {
         sendJson(res, 200, {
           ok: true,

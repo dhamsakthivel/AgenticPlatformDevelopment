@@ -119,6 +119,7 @@
     .metric { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; }
     .metric b { display: block; font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 600; }
     .metric span { color: var(--muted); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .metric small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
     .track-wrap { margin-top: 18px; }
     .track { position: relative; height: 8px; background: #e4ddd1; margin: 28px 8px 8px; }
     .mark { position: absolute; top: -5px; width: 2px; height: 18px; background: var(--ink); }
@@ -416,7 +417,7 @@
         board.querySelector("#refresh-morning")?.addEventListener("click", () => loadMorning(true));
         return;
       }
-      const globals = (report.globals || []).map((item) => `<div class="metric"><span>${escapeHtml(item.label)}</span><b class="${changeClass(item.changePercent)}">${signed(item.changePercent)}%</b></div>`).join("");
+      const globals = (report.globals || []).map((item) => `<div class="metric"><span>${escapeHtml(item.label)}</span><b class="${changeClass(item.changePercent)}">${signed(item.changePercent)}%</b>${item.level != null ? `<small>${num(item.level)}${item.asOf ? ` · ${escapeHtml(item.asOf)}` : ""}</small>` : ""}</div>`).join("");
       const themes = (report.themes || []).map((line) => `<p>${escapeHtml(line)}</p>`).join("");
       const headlines = (report.headlines || []).map((item) => `<li><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a><span>${escapeHtml(item.source)}</span></li>`).join("");
       const sectors = (report.sectors || []).map((sector) => `
