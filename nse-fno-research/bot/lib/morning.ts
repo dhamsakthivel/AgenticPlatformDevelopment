@@ -8,7 +8,7 @@ const IST_MS = (5 * 60 + 30) * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export const MORNING_RULE = 3;
+export const MORNING_RULE = 4;
 
 const BOOKS = `
 Financial Svc|360ONE|360 One
@@ -290,7 +290,30 @@ export type MorningHeadline = { source: string; title: string; url: string };
 
 export type MorningGlobal = { label: string; changePercent: number; level: number | null; asOf: string | null };
 
+export type MorningLevel = { name: string; price: number; side: "support" | "resistance" | "at" };
+
+export type MorningGift = {
+  level: number;
+  changePercent: number;
+  points: number;
+  asOf: string;
+  expiry: string;
+  sessionDate: string;
+  previousHigh: number;
+  previousLow: number;
+  previousClose: number;
+  pivot: number;
+  resistance1: number;
+  resistance2: number;
+  support1: number;
+  support2: number;
+  nearestSupport: { name: string; price: number } | null;
+  nearestResistance: { name: string; price: number } | null;
+  levels: MorningLevel[];
+};
+
 type GiftPrint = { level: number; changePercent: number; points: number; asOf: string; expiry: string };
+type CashBar = { high: number; low: number; close: number; label: string };
 
 export type MorningReport = {
   ok: true;
@@ -307,6 +330,7 @@ export type MorningReport = {
   scanned: number;
   missed: number;
   globals: MorningGlobal[];
+  gift: MorningGift | null;
   themes: string[];
   headlines: MorningHeadline[];
   deals: MorningDeal[];
@@ -578,6 +602,103 @@ async function giftQuote(): Promise<GiftPrint | null> {
   }
 }
 
+function istKey(unixSeconds: number): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(unixSeconds * 1000));
+}
+
+function istLabel(unixSeconds: number): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(unixSeconds * 1000));
+}
+
+async function niftyCash(): Promise<CashBar | null> {
+  try {
+    const response = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?interval=1d&range=10d&includePrePost=false", {
+      headers: { "user-agent": USER_AGENT, accept: "application/json" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) return null;
+    const body = await response.json() as {
+      chart?: { result?: Array<{ timestamp?: number[]; indicators?: { quote?: Array<{ high?: Array<number | null>; low?: Array<number | null>; close?: Array<number | null> }> } }> };
+    };
+    const result = body.chart?.result?.[0];
+    const times = result?.timestamp;
+    const quote = result?.indicators?.quote?.[0];
+    if (!times || !quote) return null;
+    const bars: { time: number; high: number; low: number; close: number }[] = [];
+    for (let index = 0; index < times.length; index += 1) {
+      const high = quote.high?.[index];
+      const low = quote.low?.[index];
+      const close = quote.close?.[index];
+      if (typeof high !== "number" || typeof low !== "number" || typeof close !== "number") continue;
+      bars.push({ time: times[index], high, low, close });
+    }
+    if (bars.length === 0) return null;
+    const today = istKey(Date.now() / 1000);
+    const last = bars[bars.length - 1];
+    const session = istKey(last.time) === today && bars.length >= 2 ? bars[bars.length - 2] : last;
+    return { high: session.high, low: session.low, close: session.close, label: istLabel(session.time) };
+  } catch {
+    return null;
+  }
+}
+
+function giftLevels(print: GiftPrint, cash: CashBar): MorningGift {
+  const high = cash.high;
+  const low = cash.low;
+  const close = cash.close;
+  const pivot = (high + low + close) / 3;
+  const span = high - low;
+  const named = [
+    { name: "Resistance 2", price: round(pivot + span, 2) },
+    { name: "Resistance 1", price: round(2 * pivot - low, 2) },
+    { name: "Previous high", price: round(high, 2) },
+    { name: "Pivot", price: round(pivot, 2) },
+    { name: "Previous close", price: round(close, 2) },
+    { name: "Previous low", price: round(low, 2) },
+    { name: "Support 1", price: round(2 * pivot - high, 2) },
+    { name: "Support 2", price: round(pivot - span, 2) },
+  ];
+  const spot = round(print.level, 2);
+  const levels: MorningLevel[] = named.map((level) => ({
+    name: level.name,
+    price: level.price,
+    side: spot > level.price ? "support" : spot < level.price ? "resistance" : "at",
+  }));
+  const below = levels.filter((level) => level.price < spot);
+  const above = levels.filter((level) => level.price > spot);
+  const nearestSupport = below.length === 0 ? null : below.reduce((best, level) => (level.price > best.price ? level : best));
+  const nearestResistance = above.length === 0 ? null : above.reduce((best, level) => (level.price < best.price ? level : best));
+  return {
+    level: print.level,
+    changePercent: print.changePercent,
+    points: print.points,
+    asOf: print.asOf,
+    expiry: print.expiry,
+    sessionDate: cash.label,
+    previousHigh: round(high, 2),
+    previousLow: round(low, 2),
+    previousClose: round(close, 2),
+    pivot: round(pivot, 2),
+    resistance1: round(2 * pivot - low, 2),
+    resistance2: round(pivot + span, 2),
+    support1: round(2 * pivot - high, 2),
+    support2: round(pivot - span, 2),
+    nearestSupport: nearestSupport ? { name: nearestSupport.name, price: nearestSupport.price } : null,
+    nearestResistance: nearestResistance ? { name: nearestResistance.name, price: nearestResistance.price } : null,
+    levels,
+  };
+}
+
 function returnsOf(closes: number[]): number[] {
   const out: number[] = [];
   for (let index = 1; index < closes.length; index += 1) {
@@ -618,12 +739,14 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
   try {
     const book = names();
     const bySymbol = new Map(book.map((name) => [name.symbol, name]));
-    const [bars, wires, tape, gift] = await Promise.all([
+    const [bars, wires, tape, gift, cash] = await Promise.all([
       prices([...book.map((name) => `${name.symbol}.NS`), ...GLOBALS.map((item) => item.symbol)]),
       headlines(),
       dealBook().catch(() => ({ asOf: null, deals: [] as MorningDeal[] })),
       giftQuote(),
+      niftyCash(),
     ]);
+    const giftBoard = gift && cash ? giftLevels(gift, cash) : null;
     const fnoDeals = tape.deals.filter((deal) => bySymbol.has(deal.symbol));
     const dealsFor = new Map<string, MorningDeal[]>();
     for (const deal of fnoDeals) {
@@ -782,7 +905,11 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
       const level = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(gift.level);
       const move = gift.changePercent === 0 ? way : `${way} ${Math.abs(gift.changePercent).toFixed(2)}% (${points} points)`;
       const contract = gift.expiry ? `, expiry ${gift.expiry}` : "";
-      themes.push(`Gift Nifty last printed ${level} at ${gift.asOf}${contract}, ${move}. That is the NSE IX futures indication, not the cash close.`);
+      const money = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+      const place = giftBoard
+        ? ` The ${giftBoard.sessionDate} cash session sets the levels. Pivot is ${money(giftBoard.pivot)}. ${giftBoard.nearestSupport ? `Nearest support is ${giftBoard.nearestSupport.name} at ${money(giftBoard.nearestSupport.price)}.` : "No level sits below the print."} ${giftBoard.nearestResistance ? `Nearest resistance is ${giftBoard.nearestResistance.name} at ${money(giftBoard.nearestResistance.price)}.` : "No level sits above the print."}`
+        : "";
+      themes.push(`Gift Nifty last printed ${level} at ${gift.asOf}${contract}, ${move}. That is the NSE IX futures indication, not the cash close.${place}`);
     }
     if (nasdaq && nasdaq.changePercent <= -1.5) themes.push(`Nasdaq's last close was ${nasdaq.changePercent.toFixed(2)}%, after the Indian cash session. That is the overseas lead for IT and the higher-beta names.`);
     if (gold && Math.abs(gold.changePercent) >= 1.5) themes.push(`Gold's last close was ${gold.changePercent.toFixed(2)}%, after the Indian cash session. Muthoot and Manappuram carry gold collateral. Hindustan Zinc carries silver.`);
@@ -807,13 +934,14 @@ export async function morningReport(now = new Date()): Promise<MorningReport | M
       scanned: quoted.length,
       missed,
       globals,
+      gift: giftBoard,
       themes,
       headlines: shown,
       deals: fnoDeals.slice(0, 12),
       dealAsOf: tape.asOf,
       lead,
       sectors,
-      note: "Built at 08:45 IST on weekdays, before the 09:00 pre-open. Prices are the previous NSE session. Gift Nifty is the latest Nifty futures print on NSE IX from the NSE market-status file, with its own previous-close change. It is not the cash close. Last 3 sessions are daily percent changes, oldest first. Bulk and block rows are the NSE disclosure file for that session. Prints below that disclosure are not in this brief. Headlines are the public market wires from Economic Times, Moneycontrol, Business Standard, and Mint. A Buy watch is a last session of +1% to +4% without a sell-side deal or a negative headline. A last session of +4% or more, or two strong up sessions in a row, is Do not chase. A Sell watch is a last session of −2% or worse when the sector, a sell-side deal, a negative headline, or three down sessions agree. Anything else is Stand aside. These labels are a research brief, not an order.",
+      note: "Built at 08:45 IST on weekdays, before the 09:00 pre-open. Prices are the previous NSE session. Gift Nifty is the latest Nifty futures print on NSE IX from the NSE market-status file, with its own previous-close change. It is not the cash close. The levels under it use the previous completed Nifty cash session. Pivot is (high + low + close) / 3. Resistance 1 is 2 × pivot − low. Support 1 is 2 × pivot − high. Resistance 2 and Support 2 add and subtract that session's high-low range. Last 3 sessions are daily percent changes, oldest first. Bulk and block rows are the NSE disclosure file for that session. Prints below that disclosure are not in this brief. Headlines are the public market wires from Economic Times, Moneycontrol, Business Standard, and Mint. A Buy watch is a last session of +1% to +4% without a sell-side deal or a negative headline. A last session of +4% or more, or two strong up sessions in a row, is Do not chase. A Sell watch is a last session of −2% or worse when the sector, a sell-side deal, a negative headline, or three down sessions agree. Anything else is Stand aside. These labels are a research brief, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The morning brief failed.";

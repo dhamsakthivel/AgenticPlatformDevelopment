@@ -402,6 +402,35 @@
           </table>
         </div>`;
     }
+    function giftLevelsBlock(gift) {
+      if (!gift?.levels?.length) return "";
+      const near = (level) => {
+        if (gift.nearestSupport && level.name === gift.nearestSupport.name && level.price === gift.nearestSupport.price) return "support";
+        if (gift.nearestResistance && level.name === gift.nearestResistance.name && level.price === gift.nearestResistance.price) return "resistance";
+        return "";
+      };
+      const rows = gift.levels.map((level) => `
+        <tr class="${near(level)}">
+          <td>${escapeHtml(level.name)}</td>
+          <td>${num(level.price)}</td>
+          <td>${level.side === "support" ? "Below the print" : level.side === "resistance" ? "Above the print" : "At the print"}</td>
+        </tr>`).join("");
+      return `
+        <h2>Gift Nifty levels</h2>
+        <p class="hint">The print is ${num(gift.level)} at ${escapeHtml(gift.asOf)}. Levels use the ${escapeHtml(gift.sessionDate)} Nifty cash session. Pivot is (high + low + close) / 3. Resistance 1 is 2 × pivot − low. Support 1 is 2 × pivot − high.</p>
+        <div class="metrics">
+          <div class="metric"><span>Nearest support</span><b>${gift.nearestSupport ? num(gift.nearestSupport.price) : "—"}</b><span>${escapeHtml(gift.nearestSupport?.name || "None below the print")}</span></div>
+          <div class="metric"><span>Nearest resistance</span><b>${gift.nearestResistance ? num(gift.nearestResistance.price) : "—"}</b><span>${escapeHtml(gift.nearestResistance?.name || "None above the print")}</span></div>
+          <div class="metric"><span>Pivot</span><b>${num(gift.pivot)}</b></div>
+          <div class="metric"><span>Prior high / low</span><b>${num(gift.previousLow)}–${num(gift.previousHigh)}</b></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Level</th><th>Price</th><th>Versus Gift Nifty</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    }
     function paintMorning(report) {
       morningPayload = report;
       if (!report.ready) {
@@ -433,6 +462,7 @@
         </div>
         <p class="hint">${escapeHtml(report.note || "")} Next scheduled run ${escapeHtml(report.nextRunLabel || "08:45 IST")}.</p>
         <div class="metrics">${globals}</div>
+        ${giftLevelsBlock(report.gift)}
         ${themes}
         <p class="hint">${(report.deals || []).length
           ? `${num((report.deals || []).length, 0)} F&O bulk or block rows in the NSE file${report.dealAsOf ? ` dated ${escapeHtml(report.dealAsOf)}` : ""}.`
