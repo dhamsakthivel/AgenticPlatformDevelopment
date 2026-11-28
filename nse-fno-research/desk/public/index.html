@@ -713,14 +713,61 @@
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The 52-week range did not answer in time." : (error.message || "The 52-week range did not answer."))}</p>`;
       }
     }
+    function patternCall(pattern, hit, futures) {
+      const reading = futures?.reading;
+      if (hit.status === "Confirmed" && pattern.side === "Up" && reading === "New longs") {
+        return { name: "Buy", reason: "Confirmed upward pattern, and the last futures session is new longs." };
+      }
+      if (hit.status === "Confirmed" && pattern.side === "Down" && reading === "New shorts") {
+        return { name: "Sell", reason: "Confirmed downward pattern, and the last futures session is new shorts." };
+      }
+      if (hit.status !== "Confirmed") return { name: "Stand aside", reason: "The pattern has not confirmed." };
+      if (!reading) return { name: "Stand aside", reason: "The last futures session is not on this desk yet." };
+      return { name: "Stand aside", reason: `The last futures session is ${reading}.` };
+    }
     function paintPatterns(report) {
       const book = new Map((directionPayload?.book || []).map((row) => [row.symbol, row]));
+      const calls = [];
+      for (const pattern of report.patterns || []) {
+        for (const hit of pattern.roster || pattern.hits || []) {
+          const futures = book.get(hit.symbol);
+          const call = patternCall(pattern, hit, futures);
+          calls.push({ pattern, hit, futures, call });
+        }
+      }
+      const callTable = (title, name) => {
+        const rows = calls.filter((row) => row.call.name === name).map((row) => `
+          <tr>
+            <td class="${name === "Buy" ? "up-text" : "down-text"}">${name}</td>
+            <td><button type="button" class="link" data-symbol="${escapeHtml(row.hit.symbol)}">${escapeHtml(row.hit.symbol)}</button></td>
+            <td>${escapeHtml(row.pattern.name)}</td>
+            <td>${num(row.hit.close)}</td>
+            <td>${num(row.hit.trigger)}</td>
+            <td class="${changeClass(row.hit.distance)}">${signed(row.hit.distance)}%</td>
+            <td>${row.futures ? `${escapeHtml(row.futures.reading)} · ${signed(row.futures.priceChange)}%` : "—"}</td>
+            <td>${escapeHtml(row.call.reason)}</td>
+          </tr>`).join("");
+        const empty = name === "Buy"
+          ? "No confirmed upward pattern has new longs on the last futures session."
+          : "No confirmed downward pattern has new shorts on the last futures session.";
+        return `
+          <h2>${title}</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Call</th><th>Symbol</th><th>Pattern</th><th>Last</th><th>Trigger</th><th>From trigger</th><th>Last futures</th><th>Why</th></tr></thead>
+              <tbody>${rows || `<tr><td colspan="8">${empty}</td></tr>`}</tbody>
+            </table>
+          </div>`;
+      };
       const blocks = (report.patterns || []).map((pattern) => {
         const rows = (pattern.hits || []).map((hit) => {
           const futures = book.get(hit.symbol);
+          const call = patternCall(pattern, hit, futures);
+          const tone = call.name === "Buy" ? "up-text" : call.name === "Sell" ? "down-text" : "";
           const futuresText = futures ? `${escapeHtml(futures.reading)} · ${signed(futures.priceChange)}%` : "—";
           return `
             <tr>
+              <td class="${tone}">${call.name}</td>
               <td><button type="button" class="link" data-symbol="${escapeHtml(hit.symbol)}">${escapeHtml(hit.symbol)}</button></td>
               <td>${escapeHtml(hit.sector)}</td>
               <td>${escapeHtml(hit.status)}</td>
@@ -738,8 +785,8 @@
           <p class="hint">${escapeHtml(pattern.rule)} ${pattern.matched > (pattern.hits || []).length ? `Showing ${(pattern.hits || []).length} of ${pattern.matched}.` : `${num(pattern.matched, 0)} names match.`}</p>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Symbol</th><th>Sector</th><th>Status</th><th>Last</th><th>Trigger</th><th>From trigger</th><th>Last futures</th><th>Trace</th></tr></thead>
-              <tbody>${rows || "<tr><td colspan='8'>No F&O name has this pattern inside the follow-up window.</td></tr>"}</tbody>
+              <thead><tr><th>Call</th><th>Symbol</th><th>Sector</th><th>Status</th><th>Last</th><th>Trigger</th><th>From trigger</th><th>Last futures</th><th>Trace</th></tr></thead>
+              <tbody>${rows || "<tr><td colspan='9'>No F&O name has this pattern inside the follow-up window.</td></tr>"}</tbody>
             </table>
           </div>`;
       }).join("");
@@ -752,6 +799,9 @@
           <button type="button" class="secondary" id="refresh-patterns">Refresh</button>
         </div>
         <p class="hint">${escapeHtml(report.note || "")}</p>
+        <p class="hint">Buy is a confirmed upward pattern whose last futures session is new longs. Sell is a confirmed downward pattern whose last futures session is new shorts. Every other pair is stand aside. This is a research label.</p>
+        ${callTable("Buy", "Buy")}
+        ${callTable("Sell", "Sell")}
         ${blocks}`;
       board.querySelector("#refresh-patterns")?.addEventListener("click", () => loadPatterns(true));
       wireSymbols();

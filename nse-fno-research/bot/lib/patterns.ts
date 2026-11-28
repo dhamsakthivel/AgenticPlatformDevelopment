@@ -7,7 +7,7 @@ import { fnoBook } from "./morning";
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-export const PATTERN_RULE = 4;
+export const PATTERN_RULE = 5;
 const WING = 4;
 const RECENT = 15;
 const EXTENDED = 0.08;
@@ -41,6 +41,7 @@ export type PatternSection = {
   rule: string;
   matched: number;
   hits: PatternHit[];
+  roster: PatternHit[];
 };
 
 export type PatternReport = {
@@ -60,7 +61,7 @@ export type PatternFailure = { ok: false; error: string };
 type Bar = { date: string; high: number; low: number; close: number };
 type HitDraft = PatternHit & { score: number };
 
-const CATALOG: Omit<PatternSection, "matched" | "hits">[] = [
+const CATALOG: Omit<PatternSection, "matched" | "hits" | "roster">[] = [
   {
     rank: 1,
     id: "cup",
@@ -491,9 +492,8 @@ async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<voi
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
-function keep(hits: HitDraft[]): PatternHit[] {
-  const ordered = [...hits].sort((a, b) => b.score - a.score);
-  return ordered.slice(0, LIST).map(({ score: _score, ...hit }) => hit);
+function orderedHits(hits: HitDraft[]): PatternHit[] {
+  return [...hits].sort((a, b) => b.score - a.score).map(({ score: _score, ...hit }) => hit);
 }
 
 export async function patternReport(): Promise<PatternReport | PatternFailure> {
@@ -519,8 +519,8 @@ export async function patternReport(): Promise<PatternReport | PatternFailure> {
     });
     if (missed === book.length) return { ok: false, error: "No daily charts came back for the F&O book." };
     const patterns: PatternSection[] = CATALOG.map((pattern) => {
-      const hits = found.get(pattern.id) ?? [];
-      return { ...pattern, matched: hits.length, hits: keep(hits) };
+      const hits = orderedHits(found.get(pattern.id) ?? []);
+      return { ...pattern, matched: hits.length, hits: hits.slice(0, LIST), roster: hits };
     });
     return {
       ok: true,
