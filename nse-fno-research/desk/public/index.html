@@ -330,7 +330,7 @@
           <td>${index + 1}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button></td>
           <td>${escapeHtml(row.sector || "—")}</td>
-          <td>${num(row.previousClose)}</td>
+          <td>${num(row.previousClose)}${row.priorClose ? `<div class="hint">Ex-action base. Unadjusted close ${num(row.priorClose)}</div>` : ""}</td>
           <td>${num(row.bidQty, 0)} @ ${num(row.bidPrice)}</td>
           <td>${num(row.askQty, 0)} @ ${num(row.askPrice)}</td>
           <td class="${changeClass(row.bidVsClose)}">${signed(row.bidVsClose)}%</td>

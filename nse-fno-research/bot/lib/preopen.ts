@@ -14,12 +14,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TOP = 4;
-export const PREMARKET_RULE = 3;
+export const PREMARKET_RULE = 4;
 
 export type PremarketRow = {
   symbol: string;
   sector: string;
   previousClose: number;
+  priorClose: number | null;
   openPrice: number;
   changePercent: number;
   bidPrice: number;
@@ -57,6 +58,7 @@ type BookRow = {
   price: number;
   qty: number;
   prev: number;
+  prior: number | null;
   pct: number;
   bid: number;
   bidQty: number;
@@ -230,6 +232,13 @@ function versusClose(price: number, previous: number): number {
   return previous > 0 ? ((price - previous) / previous) * 100 : 0;
 }
 
+function referenceClose(previous: number, base: number): { close: number; prior: number | null } {
+  if (base > 0 && previous > 0 && Math.abs(base - previous) / previous > 0.02) {
+    return { close: base, prior: previous };
+  }
+  return { close: previous > 0 ? previous : base, prior: null };
+}
+
 function sectorMap(): Map<string, string> {
   return new Map(fnoBook().map((name) => [name.symbol, name.sector]));
 }
@@ -239,6 +248,7 @@ function toRow(row: BookRow, sector: string): PremarketRow {
     symbol: row.symbol,
     sector,
     previousClose: row.prev,
+    priorClose: row.prior,
     openPrice: row.price,
     changePercent: round(row.pct, 2),
     bidPrice: row.bid,
@@ -268,11 +278,13 @@ function rankBook(body: Record<string, unknown>, now: Date): PremarketScan {
     if (price <= 0 || qty <= 0) continue;
     const finalValue = num(row.finalValue);
     const indicative = num(row.indicativeValue);
+    const reference = referenceClose(num(row.prevClose), num(row.basePrice));
     parsed.push({
       symbol,
       price,
       qty,
-      prev: num(row.prevClose),
+      prev: reference.close,
+      prior: reference.prior,
       pct: num(row.perChange),
       bid: num(row.bestBidPrice),
       bidQty: num(row.bestBidQty),
@@ -299,6 +311,10 @@ function rankBook(body: Record<string, unknown>, now: Date): PremarketScan {
     .map((row) => toRow(row, sectors.get(row.symbol) ?? ""));
   const session = sessionFrom(str(body.timestamp), now);
   const floorText = quantityFloor.toLocaleString("en-IN");
+  const adjustments = parsed
+    .filter((row) => row.prior !== null)
+    .map((row) => `${row.symbol} uses the exchange base of ${row.prev.toLocaleString("en-IN")} because its unadjusted previous close is ${row.prior!.toLocaleString("en-IN")}.`)
+    .join(" ");
   return {
     ok: true,
     ready: true,
@@ -315,7 +331,7 @@ function rankBook(body: Record<string, unknown>, now: Date): PremarketScan {
     buys,
     sells,
     source: PAGE,
-    note: `Each name is compared with the previous close. The sector is its group in the F&O book. A buy has the bid and the ask above that close, with more shares on the bid. A sell has both below that close, with more shares on the ask. The four buys are the bids furthest above yesterday. The four sells are the asks furthest below yesterday. Matched quantity below ${floorText} shares is left out.`,
+    note: `Each name is compared with the previous close. On an ex-action session the comparison uses the exchange base price. The sector is its group in the F&O book. A buy has the bid and the ask above that close, with more shares on the bid. A sell has both below that close, with more shares on the ask. The four buys are the bids furthest above yesterday. The four sells are the asks furthest below yesterday. Matched quantity below ${floorText} shares is left out.${adjustments ? ` ${adjustments}` : ""}`,
   };
 }
 
