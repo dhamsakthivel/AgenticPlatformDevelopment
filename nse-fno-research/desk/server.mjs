@@ -304,6 +304,10 @@ const server = createServer(async (req, res) => {
         return;
       }
       const saved = readPremarket();
+      if (saved?.buys && saved?.sells) {
+        sendJson(res, 200, { ...preopen.attachSectors(saved), nextRunLabel });
+        return;
+      }
       if (!saved) {
         sendJson(res, 200, {
           ok: true,

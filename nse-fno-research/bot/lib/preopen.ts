@@ -2,6 +2,8 @@
 // https://www.nseindia.in/market-data/pre-open-market-cm-and-emerge-market
 // The desk runs this at 09:10 IST on weekdays, after order collection has closed.
 
+import { fnoBook } from "./morning";
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 const PAGE = "https://www.nseindia.in/market-data/pre-open-market-cm-and-emerge-market";
@@ -12,10 +14,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TOP = 4;
-export const PREMARKET_RULE = 2;
+export const PREMARKET_RULE = 3;
 
 export type PremarketRow = {
   symbol: string;
+  sector: string;
   previousClose: number;
   openPrice: number;
   changePercent: number;
@@ -227,9 +230,14 @@ function versusClose(price: number, previous: number): number {
   return previous > 0 ? ((price - previous) / previous) * 100 : 0;
 }
 
-function toRow(row: BookRow): PremarketRow {
+function sectorMap(): Map<string, string> {
+  return new Map(fnoBook().map((name) => [name.symbol, name.sector]));
+}
+
+function toRow(row: BookRow, sector: string): PremarketRow {
   return {
     symbol: row.symbol,
+    sector,
     previousClose: row.prev,
     openPrice: row.price,
     changePercent: round(row.pct, 2),
@@ -273,6 +281,7 @@ function rankBook(body: Record<string, unknown>, now: Date): PremarketScan {
       value: finalValue > 0 ? finalValue : indicative,
     });
   }
+  const sectors = sectorMap();
   const quantities = parsed.map((row) => row.qty).sort((a, b) => a - b);
   const quantityFloor = quantities.length > 0 ? quantities[Math.floor(quantities.length * 0.4)] : 0;
   const usable = parsed.filter(
@@ -282,12 +291,12 @@ function rankBook(body: Record<string, unknown>, now: Date): PremarketScan {
     .filter((row) => row.bid > row.prev && row.ask >= row.prev && row.bidQty > row.askQty)
     .sort((a, b) => versusClose(b.bid, b.prev) - versusClose(a.bid, a.prev) || b.bidQty - a.bidQty)
     .slice(0, TOP)
-    .map(toRow);
+    .map((row) => toRow(row, sectors.get(row.symbol) ?? ""));
   const sells = usable
     .filter((row) => row.ask < row.prev && row.bid <= row.prev && row.askQty > row.bidQty)
     .sort((a, b) => versusClose(a.ask, a.prev) - versusClose(b.ask, b.prev) || b.askQty - a.askQty)
     .slice(0, TOP)
-    .map(toRow);
+    .map((row) => toRow(row, sectors.get(row.symbol) ?? ""));
   const session = sessionFrom(str(body.timestamp), now);
   const floorText = quantityFloor.toLocaleString("en-IN");
   return {
@@ -306,8 +315,17 @@ function rankBook(body: Record<string, unknown>, now: Date): PremarketScan {
     buys,
     sells,
     source: PAGE,
-    note: `Each name is compared with the previous close. A buy has the bid and the ask above that close, with more shares on the bid. A sell has both below that close, with more shares on the ask. The four buys are the bids furthest above yesterday. The four sells are the asks furthest below yesterday. Matched quantity below ${floorText} shares is left out.`,
+    note: `Each name is compared with the previous close. The sector is its group in the F&O book. A buy has the bid and the ask above that close, with more shares on the bid. A sell has both below that close, with more shares on the ask. The four buys are the bids furthest above yesterday. The four sells are the asks furthest below yesterday. Matched quantity below ${floorText} shares is left out.`,
   };
+}
+
+export function attachSectors(scan: PremarketScan): PremarketScan {
+  const sectors = sectorMap();
+  const fill = (row: PremarketRow): PremarketRow => ({
+    ...row,
+    sector: row.sector || sectors.get(row.symbol) || "",
+  });
+  return { ...scan, buys: scan.buys.map(fill), sells: scan.sells.map(fill) };
 }
 
 export async function premarketScan(): Promise<PremarketScan | PremarketFailure> {

@@ -329,6 +329,7 @@
         <tr>
           <td>${index + 1}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button></td>
+          <td>${escapeHtml(row.sector || "—")}</td>
           <td>${num(row.previousClose)}</td>
           <td>${num(row.bidQty, 0)} @ ${num(row.bidPrice)}</td>
           <td>${num(row.askQty, 0)} @ ${num(row.askPrice)}</td>
@@ -339,8 +340,8 @@
         <h2>${escapeHtml(title)}</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Previous close</th><th>Bid</th><th>Ask</th><th>Bid vs close</th><th>Ask vs close</th></tr></thead>
-            <tbody>${body || "<tr><td colspan='7'>None on this scan.</td></tr>"}</tbody>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Sector</th><th>Previous close</th><th>Bid</th><th>Ask</th><th>Bid vs close</th><th>Ask vs close</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='8'>None on this scan.</td></tr>"}</tbody>
           </table>
         </div>`;
     }
