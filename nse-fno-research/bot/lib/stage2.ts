@@ -571,6 +571,32 @@ function verdictOf(templatePass: boolean, fundamentalPass: boolean, entryPass: b
   };
 }
 
+export async function dailyBars(yahoo: string): Promise<{ bars: Bar[]; name: string | null; asOf: string | null } | { error: string }> {
+  return loadChart(yahoo);
+}
+
+export function stageTechnical(bars: Bar[]): { rules: Rule[]; entry: StageScreen["entry"] } {
+  return { rules: templateRules(bars), entry: entryView(bars) };
+}
+
+export async function fundamentalRulesFor(
+  yahoo: string,
+  stockYear: number | null,
+  niftyYear: number | null,
+): Promise<Rule[]> {
+  const fundamentals = await loadFundamentals(yahoo);
+  if (fundamentals.error) {
+    return [{ id: "fund-feed", label: "Earnings feed", pass: false, detail: fundamentals.error }];
+  }
+  return fundRules(
+    fundamentals.quarterlyEps,
+    fundamentals.quarterlySales,
+    fundamentals.years,
+    stockYear,
+    niftyYear,
+  );
+}
+
 export async function stageScreenFor(target: ScreenTarget): Promise<StageScreen | NotStock | ScreenFailure> {
   if (target.kind === "index") {
     return {

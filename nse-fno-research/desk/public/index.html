@@ -204,6 +204,7 @@
         <button type="button" class="secondary" id="range">52-week</button>
         <button type="button" class="secondary" id="patterns">Patterns</button>
         <button type="button" class="secondary" id="sectors">Sectors</button>
+        <button type="button" class="secondary" id="growth">Growth</button>
       </div>
       <div class="chips" id="chips"></div>
       <form id="ask-form" class="ask">
@@ -323,6 +324,7 @@
     let rangePayload = null;
     let patternPayload = null;
     let sectorPayload = null;
+    let growthPayload = null;
     let viewToken = 0;
     function premarketTable(title, rows) {
       const body = (rows || []).map((row, index) => `
@@ -1586,6 +1588,73 @@
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The sector rotation did not answer in time." : (error.message || "The sector rotation did not answer."))}</p>`;
       }
     }
+    function growthClass(verdict) {
+      if (verdict === "Breakout" || verdict === "Watch") return "up-text";
+      if (verdict === "Early") return "down-text";
+      return "";
+    }
+    function growthRows(rows) {
+      return (rows || []).map((row) => `
+        <tr>
+          <td>${num(row.rank, 0)}</td>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.name || "")}</div></td>
+          <td>${escapeHtml(row.exchanges || "")}</td>
+          <td>${num(row.marketCapCrore, 0)}</td>
+          <td>${num(row.averageVolume, 0)}</td>
+          <td>${num(row.price)}</td>
+          <td>${num(row.templatePass, 0)}/${num(row.templateTotal, 0)}</td>
+          <td class="${changeClass(row.relativeStrength)}">${signed(row.relativeStrength, 1)}</td>
+          <td>${row.fromHigh === null || row.fromHigh === undefined ? "—" : `${num(row.fromHigh, 1)}%`}</td>
+          <td>${row.volumeRatio === null || row.volumeRatio === undefined ? "—" : num(row.volumeRatio, 2)}</td>
+          <td>${row.earningsTotal ? `${num(row.earningsPass, 0)}/${num(row.earningsTotal, 0)}` : "—"}</td>
+          <td class="${growthClass(row.verdict)}" title="${escapeHtml(row.detail || "")}">${escapeHtml(row.verdict || "")}</td>
+        </tr>`).join("");
+    }
+    function paintGrowth(report) {
+      growthPayload = report;
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Non-F&amp;O growth</h2>
+            <p class="sub">Top ${num((report.rows || []).length, 0)} of ${num(report.universe, 0)} liquid large-caps · ${num(report.charted, 0)} charted · daily bars through ${escapeHtml(report.asOf || "the last session")}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-growth">Refresh</button>
+        </div>
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        <p class="hint">Nifty 12-month return ${signed(report.niftyYear, 1)}%. Market cap is in ₹ crore. The 12-month column is percentage points versus that Nifty return.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Exchange</th><th>Market cap</th><th>Avg volume</th><th>Last</th><th>Stage 2</th><th>12-month</th><th>From high</th><th>Volume</th><th>Earnings</th><th>Label</th></tr></thead>
+            <tbody>${growthRows(report.rows) || "<tr><td colspan='12'>No name cleared the screen.</td></tr>"}</tbody>
+          </table>
+        </div>
+        ${report.missed ? `<p class="hint">${num(report.missed, 0)} charted names did not return enough daily history.</p>` : ""}`;
+      board.querySelector("#refresh-growth")?.addEventListener("click", () => loadGrowth(true));
+      wireSymbols();
+    }
+    async function loadGrowth(fresh) {
+      const token = ++viewToken;
+      if (!fresh && growthPayload?.rows) {
+        paintGrowth(growthPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Ranking liquid non-F&amp;O names on NSE and BSE…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Ranking the non-F&amp;O growth list…";
+      try {
+        const response = await fetch(fresh ? "/api/growth?fresh=1" : "/api/growth", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The growth list did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Growth list is loaded. Open a name for the full board.";
+        paintGrowth(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The growth list did not answer in time." : (error.message || "The growth list did not answer."))}</p>`;
+      }
+    }
     document.querySelector("#gate").addEventListener("click", () => loadGate(false));
     document.querySelector("#home").addEventListener("click", () => loadScan(false));
     document.querySelector("#morning").addEventListener("click", () => loadMorning(false));
@@ -1594,6 +1663,7 @@
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
+    document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
     loadGate(false);
   </script>
 </body>

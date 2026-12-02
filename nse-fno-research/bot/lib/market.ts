@@ -60,7 +60,7 @@ export function resolveSymbol(input: string): ResolvedSymbol | SymbolError {
     return { ok: false, error: "The symbol has characters this feed does not accept." };
   }
   if (cleaned.endsWith(".BO")) {
-    return { ok: false, error: "This agent covers NSE. Use the NSE ticker, for example RELIANCE." };
+    return { input: cleaned, yahoo: cleaned, kind: "stock", label: null };
   }
   const index = INDEXES[cleaned];
   if (index) {

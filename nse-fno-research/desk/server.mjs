@@ -263,6 +263,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/growth") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runGrowth();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readGrowth();
+      const growth = await loadModule("bot/lib/growth.ts");
+      if (!saved || saved.ruleVersion !== growth.GROWTH_RULE || rangeStale(saved)) {
+        const report = await runGrowth();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      sendJson(res, 200, saved);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/sectors") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runSectors();
@@ -574,6 +590,35 @@ async function runPatterns() {
     patternRun = null;
   });
   return patternRun;
+}
+
+const growthFile = path.join(here, ".cache", "growth-latest.json");
+let growthRun = null;
+
+function readGrowth() {
+  try {
+    return JSON.parse(readFileSync(growthFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeGrowth(body) {
+  mkdirSync(path.dirname(growthFile), { recursive: true });
+  writeFileSync(growthFile, JSON.stringify(body));
+}
+
+async function runGrowth() {
+  if (growthRun) return growthRun;
+  growthRun = (async () => {
+    const growth = await loadModule("bot/lib/growth.ts");
+    const report = await growth.growthReport();
+    if (report.ok) writeGrowth({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    growthRun = null;
+  });
+  return growthRun;
 }
 
 const sectorFile = path.join(here, ".cache", "sectors-latest.json");
