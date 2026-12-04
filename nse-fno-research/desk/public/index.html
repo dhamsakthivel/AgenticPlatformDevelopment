@@ -597,7 +597,7 @@
         ${extremeTable("52-week low, futures up", lists.lowUp, "low")}
         ${extremeTable("52-week low, futures down", lists.lowDown, "low")}`;
     }
-    function paintGate(report, rangeReport) {
+    function paintGate(report, rangeReport, fresh) {
       directionPayload = report;
       if (rangeReport) rangePayload = rangeReport;
       const gate = gateOf(report);
@@ -606,7 +606,7 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
@@ -616,11 +616,45 @@
         ${directionRows(gate.shorts)}
         <h2>Top 3 new longs</h2>
         ${directionRows(gate.longs)}
-        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-direction">Full direction</button> <button type="button" class="secondary" id="open-range">Full 52-week book</button></p>`;
+        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-direction">Full direction</button> <button type="button" class="secondary" id="open-range">Full 52-week book</button></p>
+        <div id="gate-mcx" class="mcx-book">
+          <h2>MCX · crude oil, natural gas, gold</h2>
+          <p class="hint">Loading the commodity book…</p>
+        </div>`;
+      const token = viewToken;
       board.querySelector("#refresh-gate")?.addEventListener("click", () => loadGate(true));
       board.querySelector("#open-direction")?.addEventListener("click", () => loadDirection(false));
       board.querySelector("#open-range")?.addEventListener("click", () => loadRange(false));
       wireSymbols();
+      loadGateMcx(token, fresh);
+    }
+    function fillGateMcx(token) {
+      if (token !== viewToken || !mcxPayload?.commodities) return;
+      const slot = document.querySelector("#gate-mcx");
+      if (!slot) return;
+      const cards = mcxPayload.commodities.map((commodity) => `<article>${mcxCard(commodity)}</article>`).join("");
+      slot.innerHTML = `
+        <h2>MCX · crude oil, natural gas, gold</h2>
+        <p class="hint">${escapeHtml(mcxPayload.asOf || "")}. ${escapeHtml(mcxPayload.note || "")}</p>
+        ${cards}
+        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-mcx">Open the MCX board</button></p>`;
+      slot.querySelector("#open-mcx")?.addEventListener("click", () => loadMcx(false));
+    }
+    async function loadGateMcx(token, fresh) {
+      const slot = document.querySelector("#gate-mcx");
+      try {
+        if (!fresh && mcxPayload?.commodities) {
+          fillGateMcx(token);
+          return;
+        }
+        const payload = await loadJson("/api/mcx", fresh);
+        if (token !== viewToken) return;
+        mcxPayload = payload;
+        fillGateMcx(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>MCX · crude oil, natural gas, gold</h2><p class="error">${escapeHtml(error.name === "TimeoutError" ? "The MCX book did not answer in time." : (error.message || "The MCX book did not load."))}</p>`;
+      }
     }
     async function loadJson(path, fresh) {
       const response = await fetch(fresh ? `${path}?fresh=1` : path, { signal: AbortSignal.timeout(90000) });
@@ -631,7 +665,7 @@
     async function loadGate(fresh) {
       const token = ++viewToken;
       if (!fresh && directionPayload?.book && rangePayload?.rows) {
-        paintGate(directionPayload, rangePayload);
+        paintGate(directionPayload, rangePayload, false);
         return;
       }
       board.innerHTML = `<p class="hint">Reading the 52-week extremes and the last futures session…</p>`;
@@ -643,7 +677,7 @@
         ]);
         if (token !== viewToken) return;
         statusEl.innerHTML = "<strong>Desk ready</strong><br />Research gate is loaded. Open a name for the full board.";
-        paintGate(directionResult, rangeResult);
+        paintGate(directionResult, rangeResult, fresh);
       } catch (error) {
         if (token !== viewToken) return;
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The research gate did not answer in time." : (error.message || "The research gate did not answer."))}</p>`;
