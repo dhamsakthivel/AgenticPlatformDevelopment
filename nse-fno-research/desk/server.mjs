@@ -295,6 +295,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/intraday") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runIntraday();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readIntraday();
+      const intraday = await loadModule("bot/lib/intraday.ts");
+      if (!saved || saved.ruleVersion !== intraday.INTRADAY_RULE || intradayStale(saved)) {
+        const report = await runIntraday();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      sendJson(res, 200, saved);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/sectors") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runSectors();
@@ -669,6 +685,40 @@ async function runMcx() {
     mcxRun = null;
   });
   return mcxRun;
+}
+
+const intradayFile = path.join(here, ".cache", "intraday-latest.json");
+let intradayRun = null;
+
+function readIntraday() {
+  try {
+    return JSON.parse(readFileSync(intradayFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeIntraday(body) {
+  mkdirSync(path.dirname(intradayFile), { recursive: true });
+  writeFileSync(intradayFile, JSON.stringify(body));
+}
+
+function intradayStale(saved) {
+  const built = Date.parse(saved.builtAt);
+  return !Number.isFinite(built) || Date.now() - built > 2 * 60 * 1000;
+}
+
+async function runIntraday() {
+  if (intradayRun) return intradayRun;
+  intradayRun = (async () => {
+    const intraday = await loadModule("bot/lib/intraday.ts");
+    const report = await intraday.intradayReport();
+    if (report.ok) writeIntraday({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    intradayRun = null;
+  });
+  return intradayRun;
 }
 
 const sectorFile = path.join(here, ".cache", "sectors-latest.json");

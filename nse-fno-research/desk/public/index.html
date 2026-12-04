@@ -168,12 +168,15 @@
     .sector-map { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; margin-top: 12px; }
     .sector-map svg { width: 100%; height: auto; display: block; }
     .mcx-book article + article { margin-top: 36px; border-top: 1px solid var(--ink); padding-top: 8px; }
+    .intraday-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+    .intraday-grid .table-wrap table { min-width: 0; }
+    .intraday-grid h2 { margin-top: 8px; }
     .news-list a { color: var(--ink); }
     .news-list span { display: block; color: var(--muted); font-size: 12px; }
     @media (max-width: 860px) {
       main { grid-template-columns: 1fr; }
       aside { border-right: 0; border-bottom: 1px solid var(--line); }
-      .metrics, .metrics.three, .chart-grid { grid-template-columns: 1fr; }
+      .metrics, .metrics.three, .chart-grid, .intraday-grid { grid-template-columns: 1fr; }
       header { padding: 16px; }
       section.board { padding: 16px; }
       .price { font-size: 32px; }
@@ -328,6 +331,7 @@
     let patternPayload = null;
     let sectorPayload = null;
     let growthPayload = null;
+    let intradayPayload = null;
     let viewToken = 0;
     function premarketTable(title, rows) {
       const body = (rows || []).map((row, index) => `
@@ -606,9 +610,13 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · intraday top 2 shorts and top 2 buys · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
+        </div>
+        <div id="gate-intraday">
+          <h2>Intraday</h2>
+          <p class="hint">Loading today's range and futures open interest…</p>
         </div>
         ${extremeBlocks(rangeReport, report)}
         <h2>Top 3 new shorts</h2>
@@ -626,7 +634,67 @@
       board.querySelector("#open-direction")?.addEventListener("click", () => loadDirection(false));
       board.querySelector("#open-range")?.addEventListener("click", () => loadRange(false));
       wireSymbols();
+      loadGateIntraday(token, fresh);
       loadGateMcx(token, fresh);
+    }
+    function intradayCount(count, side) {
+      if (!count) return `No name has the chart and today's open interest on the ${side} side.`;
+      if (count === 1) return `One name has the chart and today's open interest on the ${side} side.`;
+      return `${count} names have the chart and today's open interest on the ${side} side. These two lead that list.`;
+    }
+    function intradayTable(title, rows, empty) {
+      const body = (rows || []).map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")} · ${escapeHtml(row.name || "")}<br />${escapeHtml(row.chart || "")}</div></td>
+          <td>${num(row.last)}<div class="hint">${num(row.low)} – ${num(row.high)}<br />Open ${num(row.open)}</div></td>
+          <td class="${changeClass(row.priceChange)}">${signed(row.priceChange)}%</td>
+          <td class="${changeClass(row.oiChangePercent)}">${signed(row.oiChangePercent)}%<div class="hint">${signed(row.oiChange, 0)} today</div></td>
+        </tr>`).join("");
+      return `
+        <div>
+          <h2>${escapeHtml(title)}</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Symbol</th><th>Last</th><th>Price</th><th>Open interest</th></tr></thead>
+              <tbody>${body || `<tr><td colspan="4">${escapeHtml(empty)}</td></tr>`}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+    function fillGateIntraday(token) {
+      if (token !== viewToken || !intradayPayload?.shorts) return;
+      const slot = document.querySelector("#gate-intraday");
+      if (!slot) return;
+      slot.innerHTML = `
+        <h2>Intraday</h2>
+        <p class="hint">${escapeHtml(intradayPayload.asOf || "")}. ${escapeHtml(intradayPayload.note || "")}</p>
+        <div class="intraday-grid">
+          ${intradayTable("Top 2 shorts", intradayPayload.shorts, intradayCount(0, "short"))}
+          ${intradayTable("Top 2 buys", intradayPayload.buys, intradayCount(0, "buy"))}
+        </div>
+        <p class="hint">${escapeHtml(intradayCount(intradayPayload.shortCount, "short"))} ${escapeHtml(intradayCount(intradayPayload.buyCount, "buy"))}</p>`;
+      slot.querySelectorAll("[data-symbol]").forEach((button) => {
+        button.addEventListener("click", () => {
+          symbolInput.value = button.dataset.symbol;
+          loadSymbol(button.dataset.symbol);
+        });
+      });
+    }
+    async function loadGateIntraday(token, fresh) {
+      const slot = document.querySelector("#gate-intraday");
+      try {
+        if (!fresh && intradayPayload?.shorts) {
+          fillGateIntraday(token);
+          return;
+        }
+        const payload = await loadJson("/api/intraday", fresh);
+        if (token !== viewToken) return;
+        intradayPayload = payload;
+        fillGateIntraday(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Intraday</h2><p class="error">${escapeHtml(error.name === "TimeoutError" ? "The intraday book did not answer in time." : (error.message || "The intraday book did not load."))}</p>`;
+      }
     }
     function fillGateMcx(token) {
       if (token !== viewToken || !mcxPayload?.commodities) return;
