@@ -179,6 +179,7 @@
     .chart-card p, .sector-map p { margin: 6px 0 0; }
     .sector-map { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; margin-top: 12px; }
     .sector-map svg { width: 100%; height: auto; display: block; }
+    .mcx-book article + article { margin-top: 36px; border-top: 1px solid var(--ink); padding-top: 8px; }
     .news-list a { color: var(--ink); }
     .news-list span { display: block; color: var(--muted); font-size: 12px; }
     @media (max-width: 860px) {
@@ -218,6 +219,7 @@
         <button type="button" class="secondary" id="patterns">Patterns</button>
         <button type="button" class="secondary" id="sectors">Sectors</button>
         <button type="button" class="secondary" id="growth">Growth</button>
+        <button type="button" class="secondary" id="mcx">MCX</button>
         <button type="button" class="secondary" id="stops">Stops</button>
       </div>
       <div class="chips" id="chips"></div>
@@ -611,7 +613,7 @@
         ${extremeTable("52-week low, futures up", lists.lowUp, "low")}
         ${extremeTable("52-week low, futures down", lists.lowDown, "low")}`;
     }
-    function paintGate(report, rangeReport) {
+    function paintGate(report, rangeReport, fresh) {
       directionPayload = report;
       if (rangeReport) rangePayload = rangeReport;
       const gate = gateOf(report);
@@ -620,7 +622,7 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
@@ -630,11 +632,45 @@
         ${directionRows(gate.shorts)}
         <h2>Top 3 new longs</h2>
         ${directionRows(gate.longs)}
-        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-direction">Full direction</button> <button type="button" class="secondary" id="open-range">Full 52-week book</button></p>`;
+        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-direction">Full direction</button> <button type="button" class="secondary" id="open-range">Full 52-week book</button></p>
+        <div id="gate-mcx" class="mcx-book">
+          <h2>MCX · crude oil, natural gas, gold</h2>
+          <p class="hint">Loading the commodity book…</p>
+        </div>`;
+      const token = viewToken;
       board.querySelector("#refresh-gate")?.addEventListener("click", () => loadGate(true));
       board.querySelector("#open-direction")?.addEventListener("click", () => loadDirection(false));
       board.querySelector("#open-range")?.addEventListener("click", () => loadRange(false));
       wireSymbols();
+      loadGateMcx(token, fresh);
+    }
+    function fillGateMcx(token) {
+      if (token !== viewToken || !mcxPayload?.commodities) return;
+      const slot = document.querySelector("#gate-mcx");
+      if (!slot) return;
+      const cards = mcxPayload.commodities.map((commodity) => `<article>${mcxCard(commodity)}</article>`).join("");
+      slot.innerHTML = `
+        <h2>MCX · crude oil, natural gas, gold</h2>
+        <p class="hint">${escapeHtml(mcxPayload.asOf || "")}. ${escapeHtml(mcxPayload.note || "")}</p>
+        ${cards}
+        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-mcx">Open the MCX board</button></p>`;
+      slot.querySelector("#open-mcx")?.addEventListener("click", () => loadMcx(false));
+    }
+    async function loadGateMcx(token, fresh) {
+      const slot = document.querySelector("#gate-mcx");
+      try {
+        if (!fresh && mcxPayload?.commodities) {
+          fillGateMcx(token);
+          return;
+        }
+        const payload = await loadJson("/api/mcx", fresh);
+        if (token !== viewToken) return;
+        mcxPayload = payload;
+        fillGateMcx(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>MCX · crude oil, natural gas, gold</h2><p class="error">${escapeHtml(error.name === "TimeoutError" ? "The MCX book did not answer in time." : (error.message || "The MCX book did not load."))}</p>`;
+      }
     }
     async function loadJson(path, fresh) {
       const response = await fetch(fresh ? `${path}?fresh=1` : path, { signal: AbortSignal.timeout(90000) });
@@ -645,7 +681,7 @@
     async function loadGate(fresh) {
       const token = ++viewToken;
       if (!fresh && directionPayload?.book && rangePayload?.rows) {
-        paintGate(directionPayload, rangePayload);
+        paintGate(directionPayload, rangePayload, false);
         return;
       }
       board.innerHTML = `<p class="hint">Reading the 52-week extremes and the last futures session…</p>`;
@@ -657,7 +693,7 @@
         ]);
         if (token !== viewToken) return;
         statusEl.innerHTML = "<strong>Desk ready</strong><br />Research gate is loaded. Open a name for the full board.";
-        paintGate(directionResult, rangeResult);
+        paintGate(directionResult, rangeResult, fresh);
       } catch (error) {
         if (token !== viewToken) return;
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The research gate did not answer in time." : (error.message || "The research gate did not answer."))}</p>`;
@@ -1897,7 +1933,136 @@
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
+    function readingClass(reading) {
+      if (reading === "New longs" || reading === "Shorts covering") return "up";
+      if (reading === "New shorts" || reading === "Longs leaving") return "down";
+      return "range";
+    }
+    function stanceLabel(commodity) {
+      if (commodity.shortDays >= 2) return "New shorts";
+      if (commodity.longDays >= 2) return "New longs";
+      return "Mixed";
+    }
+    function lotLine(commodity) {
+      if (!commodity.lotValue) return "";
+      const size = commodity.lotLabel ? ` (${commodity.lotLabel})` : "";
+      return `<p class="hint">Quoted ${escapeHtml(commodity.unit)}. One lot is ₹${num(commodity.lotValue, 0)}, the last price times ${num(commodity.multiplier, 0)}${size}.</p>`;
+    }
+    function mcxCard(commodity) {
+      if (commodity.error) {
+        return `<h2 class="name">${escapeHtml(commodity.name)}</h2><p class="error">${escapeHtml(commodity.error)}</p>`;
+      }
+      const tone = readingClass(commodity.sessionReading);
+      const stance = stanceLabel(commodity);
+      const stanceTone = stance === "New shorts" ? "down" : stance === "New longs" ? "up" : "range";
+      const digits = commodity.unit === "per mmBtu" ? 1 : 2;
+      const sessions = (commodity.completed || []).map((day) => `
+        <tr>
+          <td>${escapeHtml(day.date)}</td>
+          <td>${num(day.close, digits)}</td>
+          <td class="${changeClass(day.priceChange)}">${signed(day.priceChange)}%</td>
+          <td class="${changeClass(day.oiChange)}">${signed(day.oiChange, 0)}</td>
+          <td class="${readingClass(day.reading) === "range" ? "" : `${readingClass(day.reading)}-text`}">${escapeHtml(day.reading)}</td>
+        </tr>`).join("");
+      const contracts = (commodity.contracts || []).map((row) => `
+        <tr>
+          <td>${escapeHtml(row.name)}${row.active ? " · active" : ""}</td>
+          <td>${num(row.last, digits)}</td>
+          <td class="${changeClass(row.changePercent)}">${signed(row.changePercent)}%</td>
+          <td>${num(row.volume, 0)}</td>
+          <td>${num(row.openInterest, 0)}</td>
+          <td class="${changeClass(row.oiChange)}">${signed(row.oiChange, 0)}</td>
+          <td class="${readingClass(row.reading) === "range" ? "" : `${readingClass(row.reading)}-text`}">${escapeHtml(row.reading)}</td>
+        </tr>`).join("");
+      const options = commodity.options;
+      const optionBlock = options ? `
+        <h2>Nearest option expiry</h2>
+        <p class="hint">${escapeHtml(options.label)} · ${num(options.days, 0)} days. Put-call ratio is put open interest divided by call open interest. Max pain is the strike with the least combined option value at expiry.</p>
+        <div class="metrics">
+          <div class="metric"><span>Put-call ratio</span><b>${num(options.pcr)}</b></div>
+          <div class="metric"><span>At-the-money IV</span><b>${num(options.atmIv, 1)}%</b></div>
+          <div class="metric"><span>Max pain</span><b>${num(options.maxPain, 0)}</b><span>At the money ${num(options.atmStrike, 0)}</span></div>
+          <div class="metric"><span>Heaviest put / call OI</span><b>${options.putStrike === null ? "—" : num(options.putStrike, 0)} / ${options.callStrike === null ? "—" : num(options.callStrike, 0)}</b><span>Put OI ${signed(options.putChangePercent)}% · call OI ${signed(options.callChangePercent)}%</span></div>
+        </div>` : "";
+      return `
+        <div class="head">
+          <div>
+            <h2 class="name">${escapeHtml(commodity.name)}</h2>
+            <p class="sub">${escapeHtml(commodity.contract)} · ${num(commodity.days, 0)} days · ${escapeHtml(commodity.unit)}</p>
+          </div>
+          <div class="statuses">
+            <div class="status-card"><span class="status-label">Session so far</span><span class="bias ${tone}">${escapeHtml(commodity.sessionReading)}</span></div>
+            <div class="status-card"><span class="status-label">Last ${num((commodity.completed || []).length, 0)} sessions</span><span class="bias ${stanceTone}">${escapeHtml(stance)}</span></div>
+          </div>
+        </div>
+        <p class="price">${num(commodity.last, digits)} <span class="${changeClass(commodity.changePercent)}">${signed(commodity.changePercent)}%</span></p>
+        ${lotLine(commodity)}
+        <div class="metrics">
+          <div class="metric"><span>Previous close</span><b>${num(commodity.previousClose, digits)}</b></div>
+          <div class="metric"><span>Today's range</span><b>${commodity.sessionLow === null ? "—" : `${num(commodity.sessionLow, digits)}–${num(commodity.sessionHigh, digits)}`}</b><span>${commodity.sessionOpen === null ? "" : `Open ${num(commodity.sessionOpen, digits)}`}</span></div>
+          <div class="metric"><span>Volume</span><b>${num(commodity.volume, 0)}</b></div>
+          <div class="metric"><span>Open interest</span><b>${num(commodity.openInterest, 0)}</b><b class="${changeClass(commodity.oiChange)}">${signed(commodity.oiChange, 0)} · ${signed(commodity.oiChangePercent)}%</b></div>
+        </div>
+        ${dayLevelsBlock(commodity.levels ? { ...commodity.levels, levels: [...(commodity.levels.levels || [])].sort((a, b) => b.price - a.price) } : null)}
+        <h2>Completed sessions</h2>
+        <p class="hint">${escapeHtml(commodity.completedNote || "")}</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Session</th><th>Close</th><th>Price</th><th>OI change</th><th>Reading</th></tr></thead>
+            <tbody>${sessions || "<tr><td colspan='5'>No completed session yet.</td></tr>"}</tbody>
+          </table>
+        </div>
+        ${optionBlock}
+        <h2>Futures months</h2>
+        <p class="hint">The active month is the one with the most volume. The reading is this session so far.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Contract</th><th>Last</th><th>Change</th><th>Volume</th><th>Open interest</th><th>OI change</th><th>Reading</th></tr></thead>
+            <tbody>${contracts}</tbody>
+          </table>
+        </div>`;
+    }
+    let mcxPayload = null;
+    function paintMcx(report) {
+      mcxPayload = report;
+      const cards = (report.commodities || []).map((commodity) => `<article>${mcxCard(commodity)}</article>`).join("");
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">MCX commodities</h2>
+            <p class="sub">Crude oil, natural gas, and gold · ${escapeHtml(report.asOf || "")}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-mcx">Refresh</button>
+        </div>
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        <div class="mcx-book">${cards}</div>`;
+      board.querySelector("#refresh-mcx")?.addEventListener("click", () => loadMcx(true));
+    }
+    async function loadMcx(fresh) {
+      const token = ++viewToken;
+      if (!fresh && mcxPayload?.commodities) {
+        paintMcx(mcxPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Loading MCX crude oil, natural gas, and gold…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading the MCX book…";
+      try {
+        const response = await fetch(fresh ? "/api/mcx?fresh=1" : "/api/mcx", { signal: AbortSignal.timeout(90000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The MCX book did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />MCX crude oil, natural gas, and gold are loaded.";
+        paintMcx(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The MCX book did not answer in time." : (error.message || "The MCX book did not answer."))}</p>`;
+      }
+    }
     document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
+    document.querySelector("#mcx").addEventListener("click", () => loadMcx(false));
     document.querySelector("#stops").addEventListener("click", () => loadStops());
     if (new URLSearchParams(location.search).get("view") === "stops") loadStops();
     else loadGate(false);
