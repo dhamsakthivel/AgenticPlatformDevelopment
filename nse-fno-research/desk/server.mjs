@@ -430,6 +430,111 @@ const server = createServer(async (req, res) => {
       await proxyStream(req, res, sessionId, startIndex);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/stops") {
+      const snapshot = url.searchParams.get("live") === "1" ? await refreshStops(false) : publicStops();
+      sendJson(res, 200, snapshot);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/stops/session") {
+      const body = await readBody(req);
+      const appCode = typeof body.appCode === "string" ? body.appCode.trim() : "";
+      if (!/^[A-Za-z0-9_-]{4,80}$/.test(appCode)) {
+        sendJson(res, 400, { ok: false, error: "Enter the Alice Blue app code." });
+        return;
+      }
+      const store = readStops();
+      const secret = typeof body.apiSecret === "string" ? body.apiSecret.trim() : "";
+      if (secret) store.apiSecret = secret;
+      if (!store.apiSecret) {
+        sendJson(res, 400, { ok: false, error: "Enter the Alice Blue API secret." });
+        return;
+      }
+      store.appCode = appCode;
+      writeStops(store);
+      sendJson(res, 200, publishStops(store, { rows: stopRows, asOf: stopAsOf, error: stopError }));
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/alice/callback") {
+      const authCode = url.searchParams.get("authCode") || url.searchParams.get("authcode") || "";
+      const userId = url.searchParams.get("userId") || url.searchParams.get("userid") || "";
+      const back = "/?view=stops";
+      if (!authCode || !userId) {
+        res.writeHead(302, { location: `${back}&error=${encodeURIComponent("Alice Blue did not return a sign-in code.")}` });
+        res.end();
+        return;
+      }
+      const store = readStops();
+      if (!store.apiSecret) {
+        res.writeHead(302, { location: `${back}&error=${encodeURIComponent("Save the app code and API secret before signing in.")}` });
+        res.end();
+        return;
+      }
+      try {
+        const alice = await loadModule("bot/lib/aliceblue.ts");
+        const session = await alice.createSession({ userId, authCode, apiSecret: store.apiSecret });
+        store.userId = userId;
+        store.authCode = authCode;
+        store.userSession = session.userSession;
+        store.clientId = session.clientId;
+        pushStopLog(store, `Signed in as ${session.clientId}.`);
+        writeStops(store);
+        res.writeHead(302, { location: back });
+        res.end();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Alice Blue did not open a session.";
+        res.writeHead(302, { location: `${back}&error=${encodeURIComponent(message.slice(0, 160))}` });
+        res.end();
+      }
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/stops/rules") {
+      const body = await readBody(req);
+      const stops = await loadModule("bot/lib/stoploss.ts");
+      const parsed = stops.normalizeRule(body);
+      if (!parsed.ok) {
+        sendJson(res, 400, parsed);
+        return;
+      }
+      const store = readStops();
+      const armed = body.armed === true;
+      const send = body.send === true;
+      if ((armed || send) && !store.userSession) {
+        sendJson(res, 400, { ok: false, error: "Sign in to Alice Blue before arming the stop." });
+        return;
+      }
+      store.rule = parsed.rule;
+      store.armed = armed;
+      store.send = armed && send;
+      pushStopLog(store, store.armed ? (store.send ? "Armed. The desk will send stop changes." : "Armed. The desk will watch and will not send orders.") : "The stop agent is off.");
+      writeStops(store);
+      const snapshot = await refreshStops(false);
+      armStopLoop();
+      sendJson(res, 200, snapshot);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/stops/tick") {
+      sendJson(res, 200, await refreshStops(true));
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/stops/disconnect") {
+      const body = await readBody(req);
+      const store = readStops();
+      store.userSession = "";
+      store.authCode = "";
+      store.userId = "";
+      store.clientId = "";
+      store.armed = false;
+      store.send = false;
+      if (body.forget === true) {
+        store.appCode = "";
+        store.apiSecret = "";
+      }
+      pushStopLog(store, body.forget === true ? "Alice Blue credentials removed from this desk." : "Signed out of Alice Blue. The stop agent is off.");
+      writeStops(store);
+      armStopLoop();
+      sendJson(res, 200, publishStops(store, { rows: [], asOf: null, error: null }));
+      return;
+    }
     sendJson(res, 404, { ok: false, error: "Not found." });
   } catch (error) {
     const status = error && typeof error.status === "number" ? error.status : 502;
@@ -732,9 +837,176 @@ process.on("SIGTERM", () => {
   process.exit(0);
 });
 
+const stopsFile = path.join(here, ".cache", "alice-session.json");
+const stopsPublicFile = path.join(here, ".cache", "stops-public.json");
+const recentStops = new Map();
+let stopChain = Promise.resolve();
+let stopTimer = null;
+let stopRows = [];
+let stopAsOf = null;
+let stopError = null;
+let stopSignature = "";
+
+function emptyStops() {
+  return {
+    appCode: "",
+    apiSecret: "",
+    userId: "",
+    authCode: "",
+    userSession: "",
+    clientId: "",
+    armed: false,
+    send: false,
+    rule: { mode: "trail", distance: 1, unit: "percent", step: 0.05, products: [] },
+    log: [],
+  };
+}
+
+function readStops() {
+  try {
+    const saved = JSON.parse(readFileSync(stopsFile, "utf8"));
+    const base = emptyStops();
+    const rule = { ...base.rule, ...(saved.rule || {}) };
+    if (rule.mode !== "fixed") rule.mode = "trail";
+    if (rule.unit !== "points") rule.unit = "percent";
+    if (!(Number(rule.distance) > 0)) rule.distance = base.rule.distance;
+    if (!(Number(rule.step) >= 0)) rule.step = base.rule.step;
+    rule.products = Array.isArray(rule.products) ? rule.products.filter((item) => typeof item === "string") : [];
+    return {
+      ...base,
+      ...saved,
+      appCode: typeof saved.appCode === "string" ? saved.appCode : "",
+      apiSecret: typeof saved.apiSecret === "string" ? saved.apiSecret : "",
+      userSession: typeof saved.userSession === "string" ? saved.userSession : "",
+      rule,
+      log: Array.isArray(saved.log) ? saved.log.slice(-40) : [],
+      armed: saved.armed === true && Boolean(saved.userSession),
+      send: saved.send === true && saved.armed === true && Boolean(saved.userSession),
+    };
+  } catch {
+    return emptyStops();
+  }
+}
+
+function writeStops(store) {
+  mkdirSync(path.dirname(stopsFile), { recursive: true });
+  writeFileSync(stopsFile, JSON.stringify(store), { mode: 0o600 });
+}
+
+function pushStopLog(store, text) {
+  store.log.push({ at: new Date().toISOString(), text });
+  store.log = store.log.slice(-40);
+}
+
+function publicStops() {
+  const store = readStops();
+  return {
+    ok: true,
+    connected: Boolean(store.userSession),
+    clientId: store.clientId || null,
+    userId: store.userId || null,
+    appSaved: Boolean(store.appCode),
+    appCode: store.appCode || "",
+    secretSaved: Boolean(store.apiSecret),
+    redirectUrl: `http://127.0.0.1:${deskPort}/api/alice/callback`,
+    loginUrl: store.appCode ? `https://ant.aliceblueonline.com/?appcode=${encodeURIComponent(store.appCode)}` : null,
+    armed: store.armed === true,
+    send: store.send === true,
+    rule: store.rule,
+    rows: stopRows,
+    log: store.log,
+    asOf: stopAsOf,
+    error: stopError,
+    note: "A long gets a sell stop. A short gets a buy stop. The stop only tightens. The desk sends an order only when Arm and Send are both on.",
+  };
+}
+
+function publishStops(store, patch) {
+  stopRows = patch.rows;
+  stopAsOf = patch.asOf;
+  stopError = patch.error;
+  const body = publicStops();
+  mkdirSync(path.dirname(stopsPublicFile), { recursive: true });
+  writeFileSync(stopsPublicFile, JSON.stringify(body));
+  return body;
+}
+
+function refreshStops(maySend) {
+  const run = stopChain.then(() => runStopPass(maySend));
+  stopChain = run.then(() => {}, () => {});
+  return run;
+}
+
+async function runStopPass(maySend) {
+  const store = readStops();
+  if (!store.userSession) {
+    stopRows = [];
+    return publishStops(store, { rows: [], asOf: null, error: null });
+  }
+  try {
+    const alice = await loadModule("bot/lib/aliceblue.ts");
+    const stops = await loadModule("bot/lib/stoploss.ts");
+    const broker = alice.createBroker(store.userSession);
+    const send = Boolean(maySend && store.armed && store.send);
+    const cycle = await stops.runStopCycle(broker, store.rule, send, recentStops);
+    const lines = [];
+    for (const result of cycle.results) {
+      const verb = result.sent
+        ? { place: "Placed", modify: "Moved", cancel: "Cancelled" }[result.action]
+        : { place: "Would place", modify: "Would move", cancel: "Would cancel" }[result.action];
+      if (!verb) {
+        if (result.detail && result.detail.startsWith("Waiting")) lines.push(`${result.symbol}: ${result.detail}`);
+        continue;
+      }
+      const price = result.trigger ? ` @ ${result.trigger}` : "";
+      lines.push(`${verb} ${result.symbol}${price}. ${result.detail}`);
+    }
+    if (cycle.error) lines.push(cycle.error);
+    const signature = lines.join("|");
+    if (signature && signature !== stopSignature) {
+      stopSignature = signature;
+      for (const line of lines) pushStopLog(store, line);
+      writeStops(store);
+    }
+    return publishStops(store, { rows: cycle.rows, asOf: new Date().toISOString(), error: cycle.error });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The stop pass failed.";
+    if (error && error.name === "SessionEnded") {
+      store.userSession = "";
+      store.authCode = "";
+      store.armed = false;
+      store.send = false;
+      pushStopLog(store, message);
+      writeStops(store);
+      armStopLoop();
+    } else if (message !== stopError) {
+      pushStopLog(store, message);
+      writeStops(store);
+    }
+    return publishStops(store, { rows: stopRows, asOf: new Date().toISOString(), error: message });
+  }
+}
+
+function armStopLoop() {
+  if (stopTimer) clearInterval(stopTimer);
+  stopTimer = null;
+  const store = readStops();
+  if (!store.armed || !store.userSession) return;
+  console.log(store.send ? "Stop agent armed. Orders can be sent." : "Stop agent armed. Watching only.");
+  refreshStops(true).catch((error) => {
+    console.log(`Stop pass failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+  });
+  stopTimer = setInterval(() => {
+    refreshStops(true).catch((error) => {
+      console.log(`Stop pass failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+    });
+  }, 10_000);
+}
+
 server.listen(deskPort, "127.0.0.1", () => {
   console.log(`NSE F&O desk  http://127.0.0.1:${deskPort}`);
   console.log(`Agent         ${agentUrl}`);
+  armStopLoop();
   startPremarket().catch((error) => {
     console.log(`Premarket schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
   });

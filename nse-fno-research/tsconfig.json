@@ -10,5 +10,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["bot/**/*", "evals/**/*"]
+  "include": ["bot/**/*", "evals/**/*"],
+  "exclude": ["bot/**/*.test.ts"]
 }

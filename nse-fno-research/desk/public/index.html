@@ -55,14 +55,27 @@
     section.board { padding: 20px 28px 40px; min-width: 0; }
     label { display: block; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; }
-    input[type="text"], textarea {
+    input[type="text"], input[type="password"], input[type="number"], textarea, select {
       width: 100%;
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: 2px;
       padding: 9px 10px;
     }
-    input[type="text"]:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+    input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus, textarea:focus, select:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+    a.button {
+      display: inline-block;
+      background: var(--ink);
+      color: var(--paper);
+      border: 1px solid var(--ink);
+      border-radius: 2px;
+      padding: 9px 12px;
+      text-decoration: none;
+    }
+    .form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+    .form-grid label { margin-bottom: 0; }
+    .checks { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 12px; }
+    .checks label { display: flex; gap: 8px; align-items: center; margin: 0; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); }
     textarea { min-height: 96px; resize: vertical; }
     button {
       background: var(--ink);
@@ -171,7 +184,7 @@
     @media (max-width: 860px) {
       main { grid-template-columns: 1fr; }
       aside { border-right: 0; border-bottom: 1px solid var(--line); }
-      .metrics, .metrics.three, .chart-grid { grid-template-columns: 1fr; }
+      .metrics, .metrics.three, .chart-grid, .form-grid { grid-template-columns: 1fr; }
       header { padding: 16px; }
       section.board { padding: 16px; }
       .price { font-size: 32px; }
@@ -205,6 +218,7 @@
         <button type="button" class="secondary" id="patterns">Patterns</button>
         <button type="button" class="secondary" id="sectors">Sectors</button>
         <button type="button" class="secondary" id="growth">Growth</button>
+        <button type="button" class="secondary" id="stops">Stops</button>
       </div>
       <div class="chips" id="chips"></div>
       <form id="ask-form" class="ask">
@@ -267,6 +281,9 @@
     }
     function escapeHtml(value) {
       return String(value).replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
+    }
+    function escapeAttr(value) {
+      return escapeHtml(value).replace(/"/g, "&quot;");
     }
     function renderNote(text) {
       return escapeHtml(text).split("\n").map((line) => {
@@ -1655,6 +1672,223 @@
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The growth list did not answer in time." : (error.message || "The growth list did not answer."))}</p>`;
       }
     }
+    let stopsTimer = null;
+    function stopState(payload) {
+      if (!payload.connected) return "Signed out";
+      if (payload.armed && payload.send) return "Sending";
+      if (payload.armed) return "Watching";
+      return "Connected";
+    }
+    function stopRows(payload) {
+      const rows = payload.rows || [];
+      if (!rows.length) return "<tr><td colspan='8'>No open position in this pass.</td></tr>";
+      return rows.map((row) => `
+        <tr>
+          <td>${escapeHtml(row.symbol || "")}</td>
+          <td>${escapeHtml(row.side || "")}</td>
+          <td>${escapeHtml(row.product || "")}</td>
+          <td>${num(row.quantity, 0)}</td>
+          <td>${num(row.average)}</td>
+          <td>${num(row.last)}</td>
+          <td>${num(row.workingTrigger)} → ${num(row.trigger)}</td>
+          <td>${escapeHtml(row.action || "")}<br /><span class="hint">${escapeHtml(row.reason || "")}</span></td>
+        </tr>`).join("");
+    }
+    function stopLog(payload) {
+      const lines = payload.log || [];
+      if (!lines.length) return "<p class='hint'>No stop actions yet.</p>";
+      return `<ul class="news-list">${lines.slice().reverse().map((line) => `<li>${escapeHtml(line.text || "")}<span>${escapeHtml(line.at || "")}</span></li>`).join("")}</ul>`;
+    }
+    function paintStops(payload, rebuild) {
+      const book = document.querySelector("#stops-book");
+      if (!rebuild && book) {
+        book.innerHTML = stopRows(payload);
+        const log = document.querySelector("#stops-log");
+        if (log) log.innerHTML = stopLog(payload);
+        const state = document.querySelector("#stops-state");
+        if (state) {
+          state.className = `bias ${payload.armed && payload.send ? "down" : payload.armed ? "range" : "up"}`;
+          state.textContent = stopState(payload);
+        }
+        const asOf = document.querySelector("#stops-asof");
+        if (asOf) asOf.textContent = payload.asOf || "Not refreshed yet";
+        const error = document.querySelector("#stops-error");
+        if (error) error.textContent = payload.error || "";
+        return;
+      }
+      const products = Array.isArray(payload.rule?.products) ? payload.rule.products.join(", ") : "";
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Stops</h2>
+            <p class="sub" id="stops-asof">${escapeHtml(payload.asOf || "Not refreshed yet")}</p>
+          </div>
+          <div class="bias ${payload.armed && payload.send ? "down" : payload.armed ? "range" : "up"}" id="stops-state">${escapeHtml(stopState(payload))}</div>
+        </div>
+        <p class="hint">${escapeHtml(payload.note || "")}</p>
+        <p class="error" id="stops-error">${escapeHtml(payload.error || "")}</p>
+        <h2>Alice Blue</h2>
+        <p class="hint">Redirect URL for the app: <strong>${escapeHtml(payload.redirectUrl || "")}</strong>. The secret stays on this machine. ${payload.connected ? `Signed in as ${escapeHtml(payload.clientId || payload.userId || "")}.` : "Not signed in."} ${payload.secretSaved ? "An API secret is saved." : ""}</p>
+        <form id="stops-session" class="form-grid">
+          <label>App code<input id="stops-app" type="text" maxlength="80" autocomplete="off" value="${escapeAttr(payload.appCode || "")}" placeholder="App code" /></label>
+          <label>API secret<input id="stops-secret" type="password" maxlength="200" autocomplete="off" placeholder="${payload.secretSaved ? "Saved — leave blank to keep it" : "API secret"}" /></label>
+          <label style="align-self: end;"><button type="submit">Save app</button></label>
+          <label style="align-self: end;">${payload.loginUrl ? `<a class="button" href="${escapeAttr(payload.loginUrl)}">Sign in</a>` : "<span class='hint'>Save the app, then sign in.</span>"}</label>
+        </form>
+        <div class="row" style="margin-top: 10px;">
+          <button type="button" class="secondary" id="stops-out">Sign out</button>
+          <button type="button" class="secondary" id="stops-forget">Forget credentials</button>
+        </div>
+        <h2>While the trade is open</h2>
+        <form id="stops-rules">
+          <div class="form-grid">
+            <label>Mode<select id="stops-mode"><option value="trail" ${payload.rule?.mode === "fixed" ? "" : "selected"}>Trail</option><option value="fixed" ${payload.rule?.mode === "fixed" ? "selected" : ""}>Fixed from average</option></select></label>
+            <label>Distance<input id="stops-distance" type="number" min="0.01" step="0.01" value="${escapeAttr(payload.rule?.distance ?? 1)}" /></label>
+            <label>Unit<select id="stops-unit"><option value="percent" ${payload.rule?.unit === "points" ? "" : "selected"}>Percent</option><option value="points" ${payload.rule?.unit === "points" ? "selected" : ""}>Points</option></select></label>
+            <label>Step<input id="stops-step" type="number" min="0" step="0.01" value="${escapeAttr(payload.rule?.step ?? 0.05)}" /></label>
+          </div>
+          <label style="margin-top: 10px;">Products, blank for every open position<input id="stops-products" type="text" value="${escapeAttr(products)}" placeholder="INTRADAY" /></label>
+          <div class="checks">
+            <label><input id="stops-armed" type="checkbox" ${payload.armed ? "checked" : ""} /> Arm</label>
+            <label><input id="stops-send" type="checkbox" ${payload.send ? "checked" : ""} /> Send orders</label>
+            <button type="submit">Save rule</button>
+            <button type="button" class="secondary" id="stops-refresh">Refresh</button>
+          </div>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Side</th><th>Product</th><th>Qty</th><th>Average</th><th>Last</th><th>Stop</th><th>Action</th></tr></thead>
+            <tbody id="stops-book">${stopRows(payload)}</tbody>
+          </table>
+        </div>
+        <h2>Log</h2>
+        <div id="stops-log">${stopLog(payload)}</div>`;
+      document.querySelector("#stops-session")?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        saveStopSession();
+      });
+      document.querySelector("#stops-rules")?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        saveStopRules();
+      });
+      document.querySelector("#stops-refresh")?.addEventListener("click", () => refreshStopBook());
+      document.querySelector("#stops-out")?.addEventListener("click", () => disconnectStops(false));
+      document.querySelector("#stops-forget")?.addEventListener("click", () => disconnectStops(true));
+    }
+    async function readStopResponse(response) {
+      const payload = await response.json();
+      if (!response.ok || payload.ok === false) throw new Error(payload.error || "The stop book did not load.");
+      return payload;
+    }
+    async function loadStops() {
+      const token = ++viewToken;
+      if (stopsTimer) clearInterval(stopsTimer);
+      board.innerHTML = `<p class="hint">Opening the stop book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Opening stops…";
+      try {
+        const response = await fetch("/api/stops", { signal: AbortSignal.timeout(20000) });
+        const payload = await readStopResponse(response);
+        if (token !== viewToken) return;
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Stops is open. It sends an order only when Arm and Send are on.";
+        paintStops(payload, true);
+        const params = new URLSearchParams(location.search);
+        const error = params.get("error");
+        if (error) {
+          const slot = document.querySelector("#stops-error");
+          if (slot) slot.textContent = error;
+          history.replaceState({}, "", location.pathname);
+        }
+        stopsTimer = setInterval(() => {
+          if (token !== viewToken) {
+            clearInterval(stopsTimer);
+            return;
+          }
+          fetch("/api/stops", { signal: AbortSignal.timeout(20000) })
+            .then(readStopResponse)
+            .then((next) => {
+              if (token === viewToken) paintStops(next, false);
+            })
+            .catch(() => {});
+        }, 8000);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.message || "The stop book did not load.")}</p>`;
+      }
+    }
+    function showStopError(error) {
+      const slot = document.querySelector("#stops-error");
+      if (slot) slot.textContent = error.message || "The stop book did not save.";
+    }
+    async function saveStopSession() {
+      const app = document.querySelector("#stops-app");
+      const secret = document.querySelector("#stops-secret");
+      try {
+        const response = await fetch("/api/stops/session", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ appCode: app ? app.value : "", apiSecret: secret ? secret.value : "" }),
+        });
+        const payload = await readStopResponse(response);
+        if (secret) secret.value = "";
+        paintStops(payload, true);
+      } catch (error) {
+        showStopError(error);
+      }
+    }
+    async function saveStopRules() {
+      const sendBox = document.querySelector("#stops-send");
+      const armedBox = document.querySelector("#stops-armed");
+      if (sendBox?.checked && !sendBox.dataset.confirmed) {
+        const agreed = window.confirm("The desk will place and modify stop orders on open Alice Blue positions. The stop only tightens. Continue?");
+        if (!agreed) {
+          sendBox.checked = false;
+          return;
+        }
+        sendBox.dataset.confirmed = "yes";
+      }
+      try {
+        const response = await fetch("/api/stops/rules", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            mode: document.querySelector("#stops-mode")?.value,
+            distance: Number(document.querySelector("#stops-distance")?.value),
+            unit: document.querySelector("#stops-unit")?.value,
+            step: Number(document.querySelector("#stops-step")?.value),
+            products: document.querySelector("#stops-products")?.value || "",
+            armed: armedBox?.checked === true,
+            send: sendBox?.checked === true,
+          }),
+        });
+        const payload = await readStopResponse(response);
+        paintStops(payload, true);
+      } catch (error) {
+        showStopError(error);
+      }
+    }
+    async function refreshStopBook() {
+      try {
+        const response = await fetch("/api/stops/tick", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+        const payload = await readStopResponse(response);
+        paintStops(payload, false);
+      } catch (error) {
+        showStopError(error);
+      }
+    }
+    async function disconnectStops(forget) {
+      if (forget && !window.confirm("Remove the Alice Blue app code and secret from this desk?")) return;
+      try {
+        const response = await fetch("/api/stops/disconnect", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ forget }),
+        });
+        const payload = await readStopResponse(response);
+        paintStops(payload, true);
+      } catch (error) {
+        showStopError(error);
+      }
+    }
     document.querySelector("#gate").addEventListener("click", () => loadGate(false));
     document.querySelector("#home").addEventListener("click", () => loadScan(false));
     document.querySelector("#morning").addEventListener("click", () => loadMorning(false));
@@ -1664,7 +1898,9 @@
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
     document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
-    loadGate(false);
+    document.querySelector("#stops").addEventListener("click", () => loadStops());
+    if (new URLSearchParams(location.search).get("view") === "stops") loadStops();
+    else loadGate(false);
   </script>
 </body>
 </html>
