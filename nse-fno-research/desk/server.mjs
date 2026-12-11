@@ -967,7 +967,7 @@ function publicStops() {
     log: store.log,
     asOf: stopAsOf,
     error: stopError,
-    note: "A long gets a sell stop. A short gets a buy stop. The stop only tightens. The desk sends an order only when Arm and Send are both on.",
+    note: "A long gets a sell stop. A short gets a buy stop. The stop only tightens. On places the SL-M and trails the trigger. Off makes no further change. A stop already working at Alice Blue stays until the position is closed or you cancel it there.",
   };
 }
 

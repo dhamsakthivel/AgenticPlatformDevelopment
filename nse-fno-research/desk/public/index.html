@@ -1709,11 +1709,25 @@
       }
     }
     let stopsTimer = null;
+    function stopsAreOn(payload) {
+      return payload.armed === true && payload.send === true;
+    }
     function stopState(payload) {
       if (!payload.connected) return "Signed out";
-      if (payload.armed && payload.send) return "Sending";
-      if (payload.armed) return "Watching";
-      return "Connected";
+      return stopsAreOn(payload) ? "On" : "Off";
+    }
+    function applyStopSwitch(payload) {
+      const on = stopsAreOn(payload);
+      const form = document.querySelector("#stops-rules");
+      if (form) form.dataset.on = on ? "yes" : "no";
+      const off = document.querySelector("#stops-off");
+      const onButton = document.querySelector("#stops-on");
+      if (off) off.className = on ? "secondary" : "";
+      if (onButton) onButton.className = on ? "" : "secondary";
+      const hint = document.querySelector("#stops-switch-hint");
+      if (hint) hint.textContent = on
+        ? "Stops are on. The desk places the SL-M and trails the trigger."
+        : "Stops are off. The desk will not place or move an order.";
     }
     function stopRows(payload) {
       const rows = payload.rows || [];
@@ -1743,9 +1757,10 @@
         if (log) log.innerHTML = stopLog(payload);
         const state = document.querySelector("#stops-state");
         if (state) {
-          state.className = `bias ${payload.armed && payload.send ? "down" : payload.armed ? "range" : "up"}`;
+          state.className = `bias ${stopsAreOn(payload) ? "down" : "range"}`;
           state.textContent = stopState(payload);
         }
+        applyStopSwitch(payload);
         const asOf = document.querySelector("#stops-asof");
         if (asOf) asOf.textContent = payload.asOf || "Not refreshed yet";
         const error = document.querySelector("#stops-error");
@@ -1759,7 +1774,7 @@
             <h2 class="name">Stops</h2>
             <p class="sub" id="stops-asof">${escapeHtml(payload.asOf || "Not refreshed yet")}</p>
           </div>
-          <div class="bias ${payload.armed && payload.send ? "down" : payload.armed ? "range" : "up"}" id="stops-state">${escapeHtml(stopState(payload))}</div>
+          <div class="bias ${stopsAreOn(payload) ? "down" : "range"}" id="stops-state">${escapeHtml(stopState(payload))}</div>
         </div>
         <p class="hint">${escapeHtml(payload.note || "")}</p>
         <p class="error" id="stops-error">${escapeHtml(payload.error || "")}</p>
@@ -1776,7 +1791,7 @@
           <button type="button" class="secondary" id="stops-forget">Forget credentials</button>
         </div>
         <h2>While the trade is open</h2>
-        <form id="stops-rules">
+        <form id="stops-rules" data-on="${stopsAreOn(payload) ? "yes" : "no"}">
           <div class="form-grid">
             <label>Mode<select id="stops-mode"><option value="trail" ${payload.rule?.mode === "fixed" ? "" : "selected"}>Trail</option><option value="fixed" ${payload.rule?.mode === "fixed" ? "selected" : ""}>Fixed from average</option></select></label>
             <label>Distance<input id="stops-distance" type="number" min="0.01" step="0.01" value="${escapeAttr(payload.rule?.distance ?? 1)}" /></label>
@@ -1785,11 +1800,12 @@
           </div>
           <label style="margin-top: 10px;">Products, blank for every open position<input id="stops-products" type="text" value="${escapeAttr(products)}" placeholder="INTRADAY" /></label>
           <div class="checks">
-            <label><input id="stops-armed" type="checkbox" ${payload.armed ? "checked" : ""} /> Arm</label>
-            <label><input id="stops-send" type="checkbox" ${payload.send ? "checked" : ""} /> Send orders</label>
+            <button type="button" id="stops-off" class="${stopsAreOn(payload) ? "secondary" : ""}">Off</button>
+            <button type="button" id="stops-on" class="${stopsAreOn(payload) ? "" : "secondary"}">On</button>
             <button type="submit">Save rule</button>
             <button type="button" class="secondary" id="stops-refresh">Refresh</button>
           </div>
+          <p class="hint" id="stops-switch-hint" style="margin-top: 8px;">${stopsAreOn(payload) ? "Stops are on. The desk places the SL-M and trails the trigger." : "Stops are off. The desk will not place or move an order."}</p>
         </form>
         <div class="table-wrap">
           <table>
@@ -1807,6 +1823,8 @@
         event.preventDefault();
         saveStopRules();
       });
+      document.querySelector("#stops-off")?.addEventListener("click", () => saveStopRules(false));
+      document.querySelector("#stops-on")?.addEventListener("click", () => saveStopRules(true));
       document.querySelector("#stops-refresh")?.addEventListener("click", () => refreshStopBook());
       document.querySelector("#stops-out")?.addEventListener("click", () => disconnectStops(false));
       document.querySelector("#stops-forget")?.addEventListener("click", () => disconnectStops(true));
@@ -1825,7 +1843,7 @@
         const response = await fetch("/api/stops", { signal: AbortSignal.timeout(20000) });
         const payload = await readStopResponse(response);
         if (token !== viewToken) return;
-        statusEl.innerHTML = "<strong>Desk ready</strong><br />Stops is open. It sends an order only when Arm and Send are on.";
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Stops is open. On places and trails the SL-M. Off makes no further change.";
         paintStops(payload, true);
         const params = new URLSearchParams(location.search);
         const error = params.get("error");
@@ -1871,16 +1889,12 @@
         showStopError(error);
       }
     }
-    async function saveStopRules() {
-      const sendBox = document.querySelector("#stops-send");
-      const armedBox = document.querySelector("#stops-armed");
-      if (sendBox?.checked && !sendBox.dataset.confirmed) {
-        const agreed = window.confirm("The desk will place and modify stop orders on open Alice Blue positions. The stop only tightens. Continue?");
-        if (!agreed) {
-          sendBox.checked = false;
-          return;
-        }
-        sendBox.dataset.confirmed = "yes";
+    async function saveStopRules(turnOn) {
+      const form = document.querySelector("#stops-rules");
+      const on = typeof turnOn === "boolean" ? turnOn : form?.dataset.on === "yes";
+      if (turnOn === true) {
+        const agreed = window.confirm("Turn stops on? The desk will place and trail SL-M orders on your open Alice Blue positions. The trigger only tightens.");
+        if (!agreed) return;
       }
       try {
         const response = await fetch("/api/stops/rules", {
@@ -1892,8 +1906,8 @@
             unit: document.querySelector("#stops-unit")?.value,
             step: Number(document.querySelector("#stops-step")?.value),
             products: document.querySelector("#stops-products")?.value || "",
-            armed: armedBox?.checked === true,
-            send: sendBox?.checked === true,
+            armed: on,
+            send: on,
           }),
         });
         const payload = await readStopResponse(response);
