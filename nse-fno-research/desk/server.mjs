@@ -279,6 +279,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/mcx") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runMcx();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readMcx();
+      const mcx = await loadModule("bot/lib/mcx.ts");
+      if (!saved || saved.ruleVersion !== mcx.MCX_RULE || mcxStale(saved)) {
+        const report = await runMcx();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      sendJson(res, 200, saved);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/sectors") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runSectors();
@@ -726,6 +742,40 @@ async function runGrowth() {
   return growthRun;
 }
 
+const mcxFile = path.join(here, ".cache", "mcx-latest.json");
+let mcxRun = null;
+
+function readMcx() {
+  try {
+    return JSON.parse(readFileSync(mcxFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeMcx(body) {
+  mkdirSync(path.dirname(mcxFile), { recursive: true });
+  writeFileSync(mcxFile, JSON.stringify(body));
+}
+
+function mcxStale(saved) {
+  const built = Date.parse(saved.builtAt);
+  return !Number.isFinite(built) || Date.now() - built > 3 * 60 * 1000;
+}
+
+async function runMcx() {
+  if (mcxRun) return mcxRun;
+  mcxRun = (async () => {
+    const mcx = await loadModule("bot/lib/mcx.ts");
+    const report = await mcx.mcxReport();
+    if (report.ok) writeMcx({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    mcxRun = null;
+  });
+  return mcxRun;
+}
+
 const sectorFile = path.join(here, ".cache", "sectors-latest.json");
 let sectorRun = null;
 
@@ -917,7 +967,7 @@ function publicStops() {
     log: store.log,
     asOf: stopAsOf,
     error: stopError,
-    note: "A long gets a sell stop. A short gets a buy stop. The stop only tightens. The desk sends an order only when Arm and Send are both on.",
+    note: "A long gets a sell stop. A short gets a buy stop. The stop only tightens. On places the SL-M and trails the trigger. Off makes no further change. A stop already working at Alice Blue stays until the position is closed or you cancel it there.",
   };
 }
 
