@@ -216,6 +216,7 @@
         <button type="button" class="secondary" id="direction">Direction</button>
         <button type="button" class="secondary" id="premarket">Premarket</button>
         <button type="button" class="secondary" id="range">52-week</button>
+        <button type="button" class="secondary" id="danger">Danger</button>
         <button type="button" class="secondary" id="patterns">Patterns</button>
         <button type="button" class="secondary" id="sectors">Sectors</button>
         <button type="button" class="secondary" id="growth">Growth</button>
@@ -344,6 +345,7 @@
     let patternPayload = null;
     let sectorPayload = null;
     let growthPayload = null;
+    let dangerPayload = null;
     let viewToken = 0;
     function premarketTable(title, rows) {
       const body = (rows || []).map((row, index) => `
@@ -622,11 +624,15 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · danger zones · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
         ${extremeBlocks(rangeReport, report)}
+        <div id="gate-danger">
+          <h2>Danger zone</h2>
+          <p class="hint">Loading the prior fall bands…</p>
+        </div>
         <h2>Top 3 new shorts</h2>
         <p class="hint">A name needs new shorts on at least two of the last three sessions. More of those sessions ranks first.</p>
         ${directionRows(gate.shorts)}
@@ -643,6 +649,7 @@
       board.querySelector("#open-range")?.addEventListener("click", () => loadRange(false));
       wireSymbols();
       loadGateMcx(token, fresh);
+      loadGateDanger(token, fresh);
     }
     function fillGateMcx(token) {
       if (token !== viewToken || !mcxPayload?.commodities) return;
@@ -697,6 +704,115 @@
       } catch (error) {
         if (token !== viewToken) return;
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The research gate did not answer in time." : (error.message || "The research gate did not answer."))}</p>`;
+      }
+    }
+    function dangerGroups(report) {
+      const rows = report?.rows || [];
+      return {
+        ceiling: rows.filter((row) => row.state === "At the ceiling" && !row.marketWide),
+        replayed: rows.filter((row) => row.state === "Replayed" && !row.marketWide),
+        market: rows.filter((row) => row.marketWide),
+      };
+    }
+    function dangerTable(rows) {
+      const body = (rows || []).map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")} · ${escapeHtml(row.name || "")}</div><div class="hint">${escapeHtml(row.check || "")}</div></td>
+          <td>${num(row.last)}</td>
+          <td>${num(row.ceiling)}</td>
+          <td>${num(row.halfway)}</td>
+          <td>${num(row.floor)}</td>
+          <td class="down-text">${signed(row.toFloor)}%</td>
+          <td>${escapeHtml(row.fallDate || "")}<div class="hint">${signed(row.fallPercent)}% in one session${row.state === "Replayed" ? " · last session reached the floor" : ` · ${num(row.positionPercent, 0)}% up the band`}</div></td>
+        </tr>`).join("");
+      return `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Last</th><th>Ceiling</th><th>Halfway</th><th>Floor</th><th>To the floor</th><th>Prior fall</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='7'>None in this pass.</td></tr>"}</tbody>
+          </table>
+        </div>`;
+    }
+    function dangerBlock(report, full) {
+      const groups = dangerGroups(report);
+      const marketNote = groups.market.length
+        ? `<p class="hint">${num(groups.market.length, 0)} more ${groups.market.length === 1 ? "name sits" : "names sit"} on a fall date shared by at least 12 F&amp;O names. That band is the market session, not this name alone.</p>`
+        : "";
+      const open = full ? "" : `<p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-danger">Open the danger board</button></p>`;
+      return `
+        <h2>At the ceiling</h2>
+        <p class="hint">The last close is in the upper part of an older one-day fall. While the session is open, a print under the ceiling is back inside that fall. Halfway is the middle of the band. The floor is the other side.</p>
+        ${dangerTable(groups.ceiling)}
+        <h2>Replayed on the last session</h2>
+        <p class="hint">The prior close was at the ceiling, and the last session traded down to the floor.</p>
+        ${dangerTable(groups.replayed)}
+        ${full ? `<h2>Market-wide falls</h2><p class="hint">Twelve or more F&amp;O names had this kind of fall on the same date.</p>${dangerTable(groups.market)}` : marketNote}
+        ${open}`;
+    }
+    function fillGateDanger(token) {
+      if (token !== viewToken || !dangerPayload?.rows) return;
+      const slot = document.querySelector("#gate-danger");
+      if (!slot) return;
+      slot.innerHTML = `
+        <h2>Danger zone</h2>
+        <p class="hint">Cash session ${escapeHtml(dangerPayload.asOf || "date unavailable")}. ${escapeHtml(dangerPayload.note || "")}</p>
+        ${dangerBlock(dangerPayload, false)}`;
+      slot.querySelector("#open-danger")?.addEventListener("click", () => loadDanger(false));
+      slot.querySelectorAll("[data-symbol]").forEach((button) => {
+        button.addEventListener("click", () => {
+          symbolInput.value = button.dataset.symbol;
+          loadSymbol(button.dataset.symbol);
+        });
+      });
+    }
+    async function loadGateDanger(token, fresh) {
+      const slot = document.querySelector("#gate-danger");
+      try {
+        if (!fresh && dangerPayload?.rows) {
+          fillGateDanger(token);
+          return;
+        }
+        const payload = await loadJson("/api/danger", fresh);
+        if (token !== viewToken) return;
+        dangerPayload = payload;
+        fillGateDanger(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Danger zone</h2><p class="error">${escapeHtml(error.name === "TimeoutError" ? "The danger zone did not answer in time." : (error.message || "The danger zone did not load."))}</p>`;
+      }
+    }
+    function paintDanger(report) {
+      dangerPayload = report;
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Danger zone</h2>
+            <p class="sub">${num((report.rows || []).filter((row) => row.state === "At the ceiling").length, 0)} at the ceiling · ${num((report.rows || []).filter((row) => row.state === "Replayed").length, 0)} replayed · cash session ${escapeHtml(report.asOf || "date unavailable")}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-danger">Refresh</button>
+        </div>
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        ${dangerBlock(report, true)}
+        ${report.missed ? `<p class="hint">${num(report.missed, 0)} names did not return daily history.</p>` : ""}`;
+      board.querySelector("#refresh-danger")?.addEventListener("click", () => loadDanger(true));
+      wireSymbols();
+    }
+    async function loadDanger(fresh) {
+      const token = ++viewToken;
+      if (!fresh && dangerPayload?.rows) {
+        paintDanger(dangerPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Reading prior one-day falls for the F&O book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading the danger zone…";
+      try {
+        const payload = await loadJson("/api/danger", fresh);
+        if (token !== viewToken) return;
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Danger zone is loaded. Open a name for the full board.";
+        paintDanger(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The danger zone did not answer in time." : (error.message || "The danger zone did not answer."))}</p>`;
       }
     }
     function paintDirection(report) {
@@ -1945,6 +2061,7 @@
     document.querySelector("#direction").addEventListener("click", () => loadDirection(false));
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
+    document.querySelector("#danger").addEventListener("click", () => loadDanger(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
     function readingClass(reading) {
