@@ -311,6 +311,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/danger") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runDanger();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readDanger();
+      const danger = await loadModule("bot/lib/danger.ts");
+      if (!saved || saved.ruleVersion !== danger.DANGER_RULE || dangerStale(saved)) {
+        const report = await runDanger();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      sendJson(res, 200, saved);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/range") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runRange();
@@ -648,6 +664,40 @@ async function runMorning() {
     morningRun = null;
   });
   return morningRun;
+}
+
+const dangerFile = path.join(here, ".cache", "danger-latest.json");
+let dangerRun = null;
+
+function readDanger() {
+  try {
+    return JSON.parse(readFileSync(dangerFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeDanger(body) {
+  mkdirSync(path.dirname(dangerFile), { recursive: true });
+  writeFileSync(dangerFile, JSON.stringify(body));
+}
+
+function dangerStale(saved) {
+  const built = Date.parse(saved.builtAt);
+  return !Number.isFinite(built) || Date.now() - built > 15 * 60 * 1000;
+}
+
+async function runDanger() {
+  if (dangerRun) return dangerRun;
+  dangerRun = (async () => {
+    const danger = await loadModule("bot/lib/danger.ts");
+    const report = await danger.dangerReport();
+    if (report.ok) writeDanger({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    dangerRun = null;
+  });
+  return dangerRun;
 }
 
 const rangeFile = path.join(here, ".cache", "range-latest.json");
