@@ -311,6 +311,27 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, saved);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/orb") {
+      const orb = await loadModule("bot/lib/orb.ts");
+      const nextRunLabel = orb.orbLabel(orb.nextOrbAt(new Date()));
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runOrb();
+        sendJson(res, report.ok === false ? 502 : 200, { ...report, nextRunLabel });
+        return;
+      }
+      const saved = readOrb();
+      if (saved?.ready && saved.ruleVersion === orb.ORB_RULE) {
+        sendJson(res, 200, { ...saved, nextRunLabel });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        ready: false,
+        nextRunLabel,
+        note: "The opening-range scan runs at 09:26 IST on weekdays, once the first 10 minutes have closed. The result stays on this desk after that.",
+      });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/danger") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runDanger();
@@ -573,6 +594,69 @@ const server = createServer(async (req, res) => {
     sendJson(res, status, { ok: false, error: error instanceof Error ? error.message : "Desk request failed." });
   }
 });
+
+const orbFile = path.join(here, ".cache", "orb-latest.json");
+let orbRun = null;
+
+function readOrb() {
+  try {
+    return JSON.parse(readFileSync(orbFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeOrb(body) {
+  mkdirSync(path.dirname(orbFile), { recursive: true });
+  writeFileSync(orbFile, JSON.stringify(body));
+}
+
+async function runOrb() {
+  if (orbRun) return orbRun;
+  orbRun = (async () => {
+    const orb = await loadModule("bot/lib/orb.ts");
+    const report = await orb.orbReport();
+    if (report.ok) writeOrb({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    orbRun = null;
+  });
+  return orbRun;
+}
+
+function armOrb(orb) {
+  const next = orb.nextOrbAt(new Date());
+  const wait = Math.max(1000, next.getTime() - Date.now());
+  console.log(`Opening range  ${orb.orbLabel(next)}`);
+  setTimeout(() => {
+    runOrb()
+      .then((report) => {
+        if (report.ok) console.log(`Opening range saved  ${report.sessionLabel}`.trim());
+        else console.log(`Opening range failed. ${report.error}`);
+      })
+      .catch((error) => {
+        console.log(`Opening range failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      })
+      .finally(() => armOrb(orb));
+  }, wait);
+}
+
+async function startOrb() {
+  const orb = await loadModule("bot/lib/orb.ts");
+  const saved = readOrb();
+  const today = orb.istDateKey(new Date());
+  if (orb.orbDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== orb.ORB_RULE)) {
+    runOrb()
+      .then((report) => {
+        if (report.ok) console.log(`Opening range saved  ${report.sessionLabel}`.trim());
+        else console.log(`Opening range failed. ${report.error}`);
+      })
+      .catch((error) => {
+        console.log(`Opening range failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      });
+  }
+  armOrb(orb);
+}
 
 const premarketFile = path.join(here, ".cache", "preopen-latest.json");
 let premarketRun = null;
@@ -1109,6 +1193,9 @@ server.listen(deskPort, "127.0.0.1", () => {
   armStopLoop();
   startPremarket().catch((error) => {
     console.log(`Premarket schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+  });
+  startOrb().catch((error) => {
+    console.log(`Opening range schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
   });
   startMorning().catch((error) => {
     console.log(`Morning schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);

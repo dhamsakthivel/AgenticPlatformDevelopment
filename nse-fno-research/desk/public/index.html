@@ -215,6 +215,7 @@
         <button type="button" class="secondary" id="morning">Morning</button>
         <button type="button" class="secondary" id="direction">Direction</button>
         <button type="button" class="secondary" id="premarket">Premarket</button>
+        <button type="button" class="secondary" id="orb">ORB</button>
         <button type="button" class="secondary" id="range">52-week</button>
         <button type="button" class="secondary" id="danger">Danger</button>
         <button type="button" class="secondary" id="patterns">Patterns</button>
@@ -341,6 +342,7 @@
     let morningPayload = null;
     let directionPayload = null;
     let premarketPayload = null;
+    let orbPayload = null;
     let rangePayload = null;
     let patternPayload = null;
     let sectorPayload = null;
@@ -624,7 +626,7 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · danger zones · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · danger zones · opening range · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
@@ -632,6 +634,10 @@
         <div id="gate-danger">
           <h2>Danger zone</h2>
           <p class="hint">Loading the prior fall bands…</p>
+        </div>
+        <div id="gate-orb">
+          <h2>Opening range</h2>
+          <p class="hint">Loading the 09:15 break…</p>
         </div>
         <h2>Top 3 new shorts</h2>
         <p class="hint">A name needs new shorts on at least two of the last three sessions. More of those sessions ranks first.</p>
@@ -650,6 +656,7 @@
       wireSymbols();
       loadGateMcx(token, fresh);
       loadGateDanger(token, fresh);
+      loadGateOrb(token, fresh);
     }
     function fillGateMcx(token) {
       if (token !== viewToken || !mcxPayload?.commodities) return;
@@ -1097,6 +1104,121 @@
       } catch (error) {
         if (token !== viewToken) return;
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The pattern trace did not answer in time." : (error.message || "The pattern trace did not answer."))}</p>`;
+      }
+    }
+    function orbTable(title, rows) {
+      const body = (rows || []).map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")} · ${escapeHtml(row.name || "")}</div><div class="hint">${escapeHtml(row.check || "")}</div></td>
+          <td>${num(row.last)}</td>
+          <td>${num(row.orbLow)}–${num(row.orbHigh)}</td>
+          <td>${row.side === "Breakdown" ? num(row.priorLow) : num(row.priorHigh)}</td>
+          <td>${num(row.volumeMultiple, 1)}×</td>
+          <td>${row.priorBreak ? "Yes" : "No"}</td>
+          <td>${num(row.score, 1)}</td>
+        </tr>`).join("");
+      return `
+        <h2>${escapeHtml(title)}</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>09:20 close</th><th>09:15 range</th><th>Yesterday</th><th>Volume</th><th>Prior day</th><th>Score</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='7'>None matched the volume filter.</td></tr>"}</tbody>
+          </table>
+        </div>`;
+    }
+    function orbBody(report, gate) {
+      return `
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        ${orbTable("Breakout", report.breakouts)}
+        ${orbTable("Breakdown", report.breakdowns)}
+        ${gate ? `<p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-orb">Open the opening-range board</button></p>` : ""}`;
+    }
+    function paintOrb(report) {
+      orbPayload = report;
+      if (!report.ready) {
+        board.innerHTML = `
+          <div class="head">
+            <div>
+              <h2 class="name">Opening range</h2>
+              <p class="sub">Next run ${escapeHtml(report.nextRunLabel || "09:26 IST")}</p>
+            </div>
+            <button type="button" class="secondary" id="refresh-orb">Run now</button>
+          </div>
+          <p class="hint">${escapeHtml(report.note || "The scan runs at 09:26 IST on weekdays.")}</p>`;
+        board.querySelector("#refresh-orb")?.addEventListener("click", () => loadOrb(true));
+        return;
+      }
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Opening range</h2>
+            <p class="sub">${escapeHtml(report.sessionLabel || "")} · ${num((report.breakouts || []).length, 0)} breakouts · ${num((report.breakdowns || []).length, 0)} breakdowns</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-orb">Refresh</button>
+        </div>
+        ${orbBody(report, false)}
+        ${report.missed ? `<p class="hint">${num(report.missed, 0)} names did not return 5-minute prices.</p>` : ""}
+        <p class="hint">Next scheduled run ${escapeHtml(report.nextRunLabel || "09:26 IST")}.</p>`;
+      board.querySelector("#refresh-orb")?.addEventListener("click", () => loadOrb(true));
+      wireSymbols();
+    }
+    async function loadOrb(fresh) {
+      const token = ++viewToken;
+      if (!fresh && orbPayload) {
+        paintOrb(orbPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Reading the first 10 minutes for the F&O book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading the opening range…";
+      try {
+        const response = await fetch(fresh ? "/api/orb?fresh=1" : "/api/orb", { signal: AbortSignal.timeout(120000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The opening range did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Opening range is loaded. Open a name for the full board.";
+        paintOrb(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The opening range did not answer in time." : (error.message || "The opening range did not answer."))}</p>`;
+      }
+    }
+    function fillGateOrb(token) {
+      if (token !== viewToken || !orbPayload) return;
+      const slot = document.querySelector("#gate-orb");
+      if (!slot) return;
+      if (!orbPayload.ready) {
+        slot.innerHTML = `<h2>Opening range</h2><p class="hint">${escapeHtml(orbPayload.note || "")} Next run ${escapeHtml(orbPayload.nextRunLabel || "09:26 IST")}.</p><p class="hint"><button type="button" class="secondary" id="open-orb">Open the opening-range board</button></p>`;
+        slot.querySelector("#open-orb")?.addEventListener("click", () => loadOrb(false));
+        return;
+      }
+      slot.innerHTML = `<h2>Opening range</h2><p class="hint">${escapeHtml(orbPayload.sessionLabel || "")}. A name needs the 09:20 close outside the 09:15 range, on at least twice the usual volume.</p>${orbBody(orbPayload, true)}`;
+      slot.querySelector("#open-orb")?.addEventListener("click", () => loadOrb(false));
+      slot.querySelectorAll("[data-symbol]").forEach((button) => {
+        button.addEventListener("click", () => {
+          symbolInput.value = button.dataset.symbol;
+          loadSymbol(button.dataset.symbol);
+        });
+      });
+    }
+    async function loadGateOrb(token, fresh) {
+      const slot = document.querySelector("#gate-orb");
+      try {
+        if (!fresh && orbPayload) {
+          fillGateOrb(token);
+          return;
+        }
+        const response = await fetch("/api/orb", { signal: AbortSignal.timeout(20000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) throw new Error(payload.error || "The opening range did not load.");
+        orbPayload = payload;
+        fillGateOrb(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Opening range</h2><p class="error">${escapeHtml(error.message || "The opening range did not load.")}</p>`;
       }
     }
     async function loadPremarket(fresh) {
@@ -2060,6 +2182,7 @@
     document.querySelector("#morning").addEventListener("click", () => loadMorning(false));
     document.querySelector("#direction").addEventListener("click", () => loadDirection(false));
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
+    document.querySelector("#orb").addEventListener("click", () => loadOrb(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#danger").addEventListener("click", () => loadDanger(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
