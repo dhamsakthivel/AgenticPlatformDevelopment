@@ -7,7 +7,8 @@
     "check": "tsc --noEmit",
     "dev": "agent-sdk dev",
     "desk": "node desk/server.mjs",
-    "stops:test": "node --experimental-strip-types bot/lib/stoploss.test.ts"
+    "stops:test": "node --experimental-strip-types bot/lib/stoploss.test.ts",
+    "danger:test": "node --experimental-strip-types bot/lib/danger.test.ts"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.6.0",
