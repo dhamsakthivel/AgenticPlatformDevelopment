@@ -332,6 +332,52 @@ const server = createServer(async (req, res) => {
       });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/profile") {
+      const profile = await loadModule("bot/lib/profile.ts");
+      const nextRunLabel = profile.profileLabel(profile.nextProfileAt(new Date()));
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runProfile();
+        sendJson(res, report.ok === false ? 502 : 200, { ...report, nextRunLabel });
+        return;
+      }
+      const saved = readProfile();
+      if (saved?.ready && saved.ruleVersion === profile.PROFILE_RULE) {
+        sendJson(res, 200, { ...saved, nextRunLabel });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        ready: false,
+        nextRunLabel,
+        note: "The market-profile scan runs at 15:35 IST on weekdays, after the cash session. The result stays on this desk after that.",
+      });
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/signal") {
+      if (url.searchParams.get("fresh") === "1") {
+        const report = await runSignal();
+        sendJson(res, report.ok === false ? 502 : 200, report);
+        return;
+      }
+      const saved = readSignal();
+      const profile = readProfile();
+      const signal = await loadModule("bot/lib/signal.ts");
+      if (saved?.ready && saved.ruleVersion === signal.SIGNAL_RULE && saved.sessionDate === profile?.sessionDate) {
+        sendJson(res, 200, saved);
+        return;
+      }
+      if (!profile?.ready) {
+        sendJson(res, 200, {
+          ok: true,
+          ready: false,
+          note: "The signal waits for the market profile. That scan runs at 15:35 IST on weekdays, after the cash session.",
+        });
+        return;
+      }
+      const report = await runSignal();
+      sendJson(res, report.ok === false ? 502 : 200, report);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/danger") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runDanger();
@@ -656,6 +702,113 @@ async function startOrb() {
       });
   }
   armOrb(orb);
+}
+
+const profileFile = path.join(here, ".cache", "profile-latest.json");
+let profileRun = null;
+
+function readProfile() {
+  try {
+    return JSON.parse(readFileSync(profileFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeProfile(body) {
+  mkdirSync(path.dirname(profileFile), { recursive: true });
+  writeFileSync(profileFile, JSON.stringify(body));
+}
+
+async function runProfile() {
+  if (profileRun) return profileRun;
+  profileRun = (async () => {
+    const profile = await loadModule("bot/lib/profile.ts");
+    const report = await profile.profileReport();
+    if (report.ok) {
+      writeProfile({ ...report, savedAt: new Date().toISOString() });
+      runSignal().catch((error) => {
+        console.log(`Signal failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      });
+    }
+    return report;
+  })().finally(() => {
+    profileRun = null;
+  });
+  return profileRun;
+}
+
+function armProfile(profile) {
+  const next = profile.nextProfileAt(new Date());
+  const wait = Math.max(1000, next.getTime() - Date.now());
+  console.log(`Market profile  ${profile.profileLabel(next)}`);
+  setTimeout(() => {
+    runProfile()
+      .then((report) => {
+        if (report.ok) console.log(`Market profile saved  ${report.sessionLabel}`.trim());
+        else console.log(`Market profile failed. ${report.error}`);
+      })
+      .catch((error) => {
+        console.log(`Market profile failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      })
+      .finally(() => armProfile(profile));
+  }, wait);
+}
+
+async function startProfile() {
+  const profile = await loadModule("bot/lib/profile.ts");
+  const saved = readProfile();
+  const today = profile.istDateKey(new Date());
+  if (profile.profileDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== profile.PROFILE_RULE)) {
+    runProfile()
+      .then((report) => {
+        if (report.ok) console.log(`Market profile saved  ${report.sessionLabel}`.trim());
+        else console.log(`Market profile failed. ${report.error}`);
+      })
+      .catch((error) => {
+        console.log(`Market profile failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      });
+  }
+  armProfile(profile);
+}
+
+const signalFile = path.join(here, ".cache", "signal-latest.json");
+let signalRun = null;
+
+function readSignal() {
+  try {
+    return JSON.parse(readFileSync(signalFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeSignal(body) {
+  mkdirSync(path.dirname(signalFile), { recursive: true });
+  writeFileSync(signalFile, JSON.stringify(body));
+}
+
+async function runSignal() {
+  if (signalRun) return signalRun;
+  signalRun = (async () => {
+    const profile = readProfile();
+    if (!profile?.ready) return { ok: false, error: "The market profile is not ready, so the signal has no value area." };
+    let direction = readDirection();
+    const directionMod = await loadModule("bot/lib/direction.ts");
+    if (!direction?.book || direction.ruleVersion !== directionMod.DIRECTION_RULE) {
+      direction = await runDirection();
+    }
+    if (!direction?.book) {
+      return direction?.ok === false ? direction : { ok: false, error: "The futures open interest did not load." };
+    }
+    const signal = await loadModule("bot/lib/signal.ts");
+    const report = await signal.signalReport(profile, direction.book);
+    if (report.ok) writeSignal({ ...report, savedAt: new Date().toISOString() });
+    return report;
+  })().finally(() => {
+    signalRun = null;
+  });
+  return signalRun;
 }
 
 const premarketFile = path.join(here, ".cache", "preopen-latest.json");
@@ -1197,6 +1350,19 @@ server.listen(deskPort, "127.0.0.1", () => {
   startOrb().catch((error) => {
     console.log(`Opening range schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
   });
+  startProfile().catch((error) => {
+    console.log(`Market profile schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+  });
+  if (readProfile()?.ready) {
+    runSignal()
+      .then((report) => {
+        if (report.ok) console.log(`Signal saved  ${report.sessionLabel}`.trim());
+        else console.log(`Signal failed. ${report.error}`);
+      })
+      .catch((error) => {
+        console.log(`Signal failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      });
+  }
   startMorning().catch((error) => {
     console.log(`Morning schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
   });

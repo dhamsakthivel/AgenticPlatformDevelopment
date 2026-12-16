@@ -216,6 +216,8 @@
         <button type="button" class="secondary" id="direction">Direction</button>
         <button type="button" class="secondary" id="premarket">Premarket</button>
         <button type="button" class="secondary" id="orb">ORB</button>
+        <button type="button" class="secondary" id="profile">Profile</button>
+        <button type="button" class="secondary" id="signal">Signal</button>
         <button type="button" class="secondary" id="range">52-week</button>
         <button type="button" class="secondary" id="danger">Danger</button>
         <button type="button" class="secondary" id="patterns">Patterns</button>
@@ -343,6 +345,8 @@
     let directionPayload = null;
     let premarketPayload = null;
     let orbPayload = null;
+    let profilePayload = null;
+    let signalPayload = null;
     let rangePayload = null;
     let patternPayload = null;
     let sectorPayload = null;
@@ -626,7 +630,7 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · danger zones · opening range · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · danger zones · opening range · market profile · buy, sell, and watch · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
@@ -638,6 +642,14 @@
         <div id="gate-orb">
           <h2>Opening range</h2>
           <p class="hint">Loading the 09:15 break…</p>
+        </div>
+        <div id="gate-profile">
+          <h2>Market profile</h2>
+          <p class="hint">Loading the value area…</p>
+        </div>
+        <div id="gate-signal">
+          <h2>Buy, sell, watch</h2>
+          <p class="hint">Loading the profile, open interest, and RSI…</p>
         </div>
         <h2>Top 3 new shorts</h2>
         <p class="hint">A name needs new shorts on at least two of the last three sessions. More of those sessions ranks first.</p>
@@ -657,6 +669,8 @@
       loadGateMcx(token, fresh);
       loadGateDanger(token, fresh);
       loadGateOrb(token, fresh);
+      loadGateProfile(token, fresh);
+      loadGateSignal(token, fresh);
     }
     function fillGateMcx(token) {
       if (token !== viewToken || !mcxPayload?.commodities) return;
@@ -1219,6 +1233,238 @@
       } catch (error) {
         if (token !== viewToken || !slot) return;
         slot.innerHTML = `<h2>Opening range</h2><p class="error">${escapeHtml(error.message || "The opening range did not load.")}</p>`;
+      }
+    }
+    function profileTable(title, rows) {
+      const shown = rows || [];
+      const body = shown.map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")} · ${escapeHtml(row.name || "")}</div><div class="hint">${escapeHtml(row.check || "")}</div></td>
+          <td>${num(row.last)}</td>
+          <td>${num(row.val)}–${num(row.vah)}</td>
+          <td>${num(row.poc)}</td>
+          <td>${num(row.extensionPercent, 1)}%</td>
+          <td>${escapeHtml(row.auction || "")}</td>
+        </tr>`).join("");
+      return `
+        <h2>${escapeHtml(title)}</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Close</th><th>Value</th><th>Control</th><th>Past value</th><th>Auction</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='6'>None closed outside value.</td></tr>"}</tbody>
+          </table>
+        </div>`;
+    }
+    function profileBody(report, gate) {
+      const take = (rows) => gate ? (rows || []).slice(0, 8) : (rows || []);
+      return `
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        ${profileTable("Value moved lower", take(report.lower))}
+        ${profileTable("Close still below value", take(report.below))}
+        ${profileTable("Value moved higher", take(report.higher))}
+        ${profileTable("Close still above value", take(report.above))}
+        ${gate ? `<p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-profile">Open the market-profile board</button></p>` : ""}`;
+    }
+    function paintProfile(report) {
+      profilePayload = report;
+      if (!report.ready) {
+        board.innerHTML = `
+          <div class="head">
+            <div>
+              <h2 class="name">Market profile</h2>
+              <p class="sub">Next run ${escapeHtml(report.nextRunLabel || "15:35 IST")}</p>
+            </div>
+            <button type="button" class="secondary" id="refresh-profile">Run now</button>
+          </div>
+          <p class="hint">${escapeHtml(report.note || "The scan runs at 15:35 IST on weekdays.")}</p>`;
+        board.querySelector("#refresh-profile")?.addEventListener("click", () => loadProfile(true));
+        return;
+      }
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Market profile</h2>
+            <p class="sub">${escapeHtml(report.sessionLabel || "")} · ${num((report.lower || []).length, 0)} value moved lower · ${num((report.below || []).length, 0)} still below value · ${num((report.higher || []).length, 0)} value moved higher · ${num((report.above || []).length, 0)} still above value</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-profile">Refresh</button>
+        </div>
+        ${profileBody(report, false)}
+        ${report.missed ? `<p class="hint">${num(report.missed, 0)} names did not return 5-minute prices.</p>` : ""}
+        <p class="hint">Next scheduled run ${escapeHtml(report.nextRunLabel || "15:35 IST")}.</p>`;
+      board.querySelector("#refresh-profile")?.addEventListener("click", () => loadProfile(true));
+      wireSymbols();
+    }
+    async function loadProfile(fresh) {
+      const token = ++viewToken;
+      if (!fresh && profilePayload) {
+        paintProfile(profilePayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Building the 30-minute profile for the F&O book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading the market profile…";
+      try {
+        const response = await fetch(fresh ? "/api/profile?fresh=1" : "/api/profile", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The market profile did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Market profile is loaded. Open a name for the full board.";
+        paintProfile(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The market profile did not answer in time." : (error.message || "The market profile did not answer."))}</p>`;
+      }
+    }
+    function fillGateProfile(token) {
+      if (token !== viewToken || !profilePayload) return;
+      const slot = document.querySelector("#gate-profile");
+      if (!slot) return;
+      if (!profilePayload.ready) {
+        slot.innerHTML = `<h2>Market profile</h2><p class="hint">${escapeHtml(profilePayload.note || "")} Next run ${escapeHtml(profilePayload.nextRunLabel || "15:35 IST")}.</p><p class="hint"><button type="button" class="secondary" id="open-profile">Open the market-profile board</button></p>`;
+        slot.querySelector("#open-profile")?.addEventListener("click", () => loadProfile(false));
+        return;
+      }
+      slot.innerHTML = `<h2>Market profile</h2><p class="hint">${escapeHtml(profilePayload.sessionLabel || "")}. Value moved lower means the whole value area rebuilt under yesterday's value and the close stayed inside it. Close still below value means the downside did not finish inside value.</p>${profileBody(profilePayload, true)}`;
+      slot.querySelector("#open-profile")?.addEventListener("click", () => loadProfile(false));
+      slot.querySelectorAll("[data-symbol]").forEach((button) => {
+        button.addEventListener("click", () => {
+          symbolInput.value = button.dataset.symbol;
+          loadSymbol(button.dataset.symbol);
+        });
+      });
+    }
+    async function loadGateProfile(token, fresh) {
+      const slot = document.querySelector("#gate-profile");
+      try {
+        if (!fresh && profilePayload) {
+          fillGateProfile(token);
+          return;
+        }
+        const response = await fetch("/api/profile", { signal: AbortSignal.timeout(20000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) throw new Error(payload.error || "The market profile did not load.");
+        profilePayload = payload;
+        fillGateProfile(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Market profile</h2><p class="error">${escapeHtml(error.message || "The market profile did not load.")}</p>`;
+      }
+    }
+    function signalTable(title, rows) {
+      const body = (rows || []).map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")} · ${escapeHtml(row.name || "")}</div><div class="hint">${escapeHtml(row.check || "")}</div></td>
+          <td>${num(row.last)}</td>
+          <td>${row.rsi == null ? "—" : num(row.rsi, 1)}</td>
+          <td>${escapeHtml(row.oi || "")}</td>
+          <td>${num(row.entry)}</td>
+          <td>${num(row.book)}</td>
+          <td>${num(row.week)}</td>
+        </tr>`).join("");
+      return `
+        <h2>${escapeHtml(title)}</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Close</th><th>RSI</th><th>Open interest</th><th>Entry</th><th>Book</th><th>Week</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='7'>None.</td></tr>"}</tbody>
+          </table>
+        </div>`;
+    }
+    function signalBody(report, gate) {
+      const take = (rows) => gate ? (rows || []).slice(0, 8) : (rows || []);
+      return `
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        ${signalTable("Sell", take(report.sells))}
+        ${signalTable("Buy", take(report.buys))}
+        ${signalTable("Watch", take(report.watches))}
+        ${gate ? `<p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-signal">Open the signal board</button></p>` : ""}`;
+    }
+    function paintSignal(report) {
+      signalPayload = report;
+      if (!report.ready) {
+        board.innerHTML = `
+          <div class="head">
+            <div>
+              <h2 class="name">Buy, sell, watch</h2>
+            </div>
+            <button type="button" class="secondary" id="refresh-signal">Run now</button>
+          </div>
+          <p class="hint">${escapeHtml(report.note || "The signal waits for the market profile.")}</p>`;
+        board.querySelector("#refresh-signal")?.addEventListener("click", () => loadSignal(true));
+        return;
+      }
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Buy, sell, watch</h2>
+            <p class="sub">${escapeHtml(report.sessionLabel || "")} · ${num((report.sells || []).length, 0)} sells · ${num((report.buys || []).length, 0)} buys · ${num((report.watches || []).length, 0)} watches</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-signal">Refresh</button>
+        </div>
+        ${signalBody(report, false)}`;
+      board.querySelector("#refresh-signal")?.addEventListener("click", () => loadSignal(true));
+      wireSymbols();
+    }
+    async function loadSignal(fresh) {
+      const token = ++viewToken;
+      if (!fresh && signalPayload) {
+        paintSignal(signalPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Joining the profile, futures open interest, and RSI…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading buy, sell, and watch…";
+      try {
+        const response = await fetch(fresh ? "/api/signal?fresh=1" : "/api/signal", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The signal did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Buy, sell, and watch are loaded. Open a name for the full board.";
+        paintSignal(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The signal did not answer in time." : (error.message || "The signal did not answer."))}</p>`;
+      }
+    }
+    function fillGateSignal(token) {
+      if (token !== viewToken || !signalPayload) return;
+      const slot = document.querySelector("#gate-signal");
+      if (!slot) return;
+      if (!signalPayload.ready) {
+        slot.innerHTML = `<h2>Buy, sell, watch</h2><p class="hint">${escapeHtml(signalPayload.note || "")}</p><p class="hint"><button type="button" class="secondary" id="open-signal">Open the signal board</button></p>`;
+        slot.querySelector("#open-signal")?.addEventListener("click", () => loadSignal(false));
+        return;
+      }
+      slot.innerHTML = `<h2>Buy, sell, watch</h2><p class="hint">${escapeHtml(signalPayload.sessionLabel || "")}. Buy or Sell needs the profile, futures open interest, and RSI on the same side. Entry is the price to act. Book is the price to take it off. Week is yesterday's value.</p>${signalBody(signalPayload, true)}`;
+      slot.querySelector("#open-signal")?.addEventListener("click", () => loadSignal(false));
+      slot.querySelectorAll("[data-symbol]").forEach((button) => {
+        button.addEventListener("click", () => {
+          symbolInput.value = button.dataset.symbol;
+          loadSymbol(button.dataset.symbol);
+        });
+      });
+    }
+    async function loadGateSignal(token, fresh) {
+      const slot = document.querySelector("#gate-signal");
+      try {
+        if (!fresh && signalPayload) {
+          fillGateSignal(token);
+          return;
+        }
+        const response = await fetch("/api/signal", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) throw new Error(payload.error || "The signal did not load.");
+        signalPayload = payload;
+        fillGateSignal(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Buy, sell, watch</h2><p class="error">${escapeHtml(error.message || "The signal did not load.")}</p>`;
       }
     }
     async function loadPremarket(fresh) {
@@ -2183,6 +2429,8 @@
     document.querySelector("#direction").addEventListener("click", () => loadDirection(false));
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
     document.querySelector("#orb").addEventListener("click", () => loadOrb(false));
+    document.querySelector("#profile").addEventListener("click", () => loadProfile(false));
+    document.querySelector("#signal").addEventListener("click", () => loadSignal(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#danger").addEventListener("click", () => loadDanger(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
