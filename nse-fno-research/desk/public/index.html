@@ -218,6 +218,7 @@
         <button type="button" class="secondary" id="orb">ORB</button>
         <button type="button" class="secondary" id="profile">Profile</button>
         <button type="button" class="secondary" id="signal">Signal</button>
+        <button type="button" class="secondary" id="strength">Strength</button>
         <button type="button" class="secondary" id="range">52-week</button>
         <button type="button" class="secondary" id="danger">Danger</button>
         <button type="button" class="secondary" id="patterns">Patterns</button>
@@ -347,6 +348,7 @@
     let orbPayload = null;
     let profilePayload = null;
     let signalPayload = null;
+    let strengthPayload = null;
     let rangePayload = null;
     let patternPayload = null;
     let sectorPayload = null;
@@ -630,9 +632,13 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · danger zones · opening range · market profile · buy, sell, and watch · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · 30-minute market strength · top 5 at the 52-week high and low · danger zones · opening range · market profile · buy, sell, and watch · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
+        </div>
+        <div id="gate-strength">
+          <h2>Market strength</h2>
+          <p class="hint">Loading the 30-minute path…</p>
         </div>
         ${extremeBlocks(rangeReport, report)}
         <div id="gate-danger">
@@ -671,6 +677,7 @@
       loadGateOrb(token, fresh);
       loadGateProfile(token, fresh);
       loadGateSignal(token, fresh);
+      loadGateStrength(token, fresh);
     }
     function fillGateMcx(token) {
       if (token !== viewToken || !mcxPayload?.commodities) return;
@@ -1465,6 +1472,103 @@
       } catch (error) {
         if (token !== viewToken || !slot) return;
         slot.innerHTML = `<h2>Buy, sell, watch</h2><p class="error">${escapeHtml(error.message || "The signal did not load.")}</p>`;
+      }
+    }
+    function strengthCard(index) {
+      const netClass = index.net > 0 ? "up-text" : index.net < 0 ? "down-text" : "";
+      const rows = (index.intervals || []).map((interval) => {
+        const tone = interval.side === "Up" ? "up-text" : interval.side === "Down" ? "down-text" : "";
+        return `<tr>
+          <td>${escapeHtml(interval.label)}</td>
+          <td>${num(interval.open)}</td>
+          <td>${num(interval.low)}</td>
+          <td>${num(interval.close)}</td>
+          <td class="${tone}">${signed(interval.points, 0)}</td>
+          <td class="${tone}">${escapeHtml(interval.side)}</td>
+        </tr>`;
+      }).join("");
+      return `
+        <h2>${escapeHtml(index.name)}</h2>
+        <p class="hint">${escapeHtml(index.check || "")}</p>
+        <div class="metrics three">
+          <div class="metric"><span>Fell</span><b class="down-text">${num(index.down, 0)}</b><small>under yesterday, to the low</small></div>
+          <div class="metric"><span>Regained</span><b class="up-text">${num(index.regained, 0)}</b><small>taken back from the low</small></div>
+          <div class="metric"><span>Net</span><b class="${netClass}">${signed(index.net, 0)}</b><small>last ${num(index.last)} · yesterday ${num(index.previousClose)}</small></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Half-hour</th><th>Open</th><th>Low</th><th>Close</th><th>Points</th><th>Side</th></tr></thead>
+            <tbody>${rows || "<tr><td colspan='6'>No half-hour yet.</td></tr>"}</tbody>
+          </table>
+        </div>`;
+    }
+    function strengthBody(report) {
+      const when = report.partial ? `through ${report.nifty?.through || ""} IST` : "session complete";
+      return `
+        <p class="hint">${escapeHtml(report.sessionLabel || "")} · ${escapeHtml(when)}. ${escapeHtml(report.note || "")}</p>
+        ${strengthCard(report.nifty)}
+        ${strengthCard(report.bank)}`;
+    }
+    function paintStrength(report) {
+      strengthPayload = report;
+      const when = report.partial ? `through ${report.nifty?.through || ""} IST` : "session complete";
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Market strength</h2>
+            <p class="sub">${escapeHtml(report.sessionLabel || "")} · ${escapeHtml(when)} · Nifty fell ${num(report.nifty?.down, 0)} and regained ${num(report.nifty?.regained, 0)} · Bank Nifty fell ${num(report.bank?.down, 0)} and regained ${num(report.bank?.regained, 0)}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-strength">Refresh</button>
+        </div>
+        ${strengthBody(report)}`;
+      board.querySelector("#refresh-strength")?.addEventListener("click", () => loadStrength(true));
+    }
+    async function loadStrength(fresh) {
+      const token = ++viewToken;
+      if (!fresh && strengthPayload) {
+        paintStrength(strengthPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Reading the 30-minute path for Nifty and Bank Nifty…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading market strength…";
+      try {
+        const response = await fetch(fresh ? "/api/strength?fresh=1" : "/api/strength", { signal: AbortSignal.timeout(30000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "Market strength did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Market strength is loaded.";
+        paintStrength(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "Market strength did not answer in time." : (error.message || "Market strength did not answer."))}</p>`;
+      }
+    }
+    function fillGateStrength(token) {
+      if (token !== viewToken || !strengthPayload) return;
+      const slot = document.querySelector("#gate-strength");
+      if (!slot) return;
+      slot.innerHTML = `<h2>Market strength</h2>${strengthBody(strengthPayload)}<p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-strength">Open the strength board</button></p>`;
+      slot.querySelector("#open-strength")?.addEventListener("click", () => loadStrength(false));
+    }
+    async function loadGateStrength(token, fresh) {
+      const slot = document.querySelector("#gate-strength");
+      try {
+        if (!fresh && strengthPayload) {
+          fillGateStrength(token);
+          return;
+        }
+        const response = await fetch(fresh ? "/api/strength?fresh=1" : "/api/strength", { signal: AbortSignal.timeout(30000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) throw new Error(payload.error || "Market strength did not load.");
+        strengthPayload = payload;
+        fillGateStrength(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Market strength</h2><p class="error">${escapeHtml(error.message || "Market strength did not load.")}</p>`;
       }
     }
     async function loadPremarket(fresh) {
@@ -2431,6 +2535,7 @@
     document.querySelector("#orb").addEventListener("click", () => loadOrb(false));
     document.querySelector("#profile").addEventListener("click", () => loadProfile(false));
     document.querySelector("#signal").addEventListener("click", () => loadSignal(false));
+    document.querySelector("#strength").addEventListener("click", () => loadStrength(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#danger").addEventListener("click", () => loadDanger(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
