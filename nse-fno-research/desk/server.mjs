@@ -378,6 +378,11 @@ const server = createServer(async (req, res) => {
       sendJson(res, report.ok === false ? 502 : 200, report);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/strength") {
+      const report = await runStrength(url.searchParams.get("fresh") === "1");
+      sendJson(res, report.ok === false ? 502 : 200, report);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/danger") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runDanger();
@@ -809,6 +814,39 @@ async function runSignal() {
     signalRun = null;
   });
   return signalRun;
+}
+
+const strengthFile = path.join(here, ".cache", "strength-latest.json");
+let strengthRun = null;
+const STRENGTH_FRESH_MS = 45_000;
+
+function readStrength() {
+  try {
+    return JSON.parse(readFileSync(strengthFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeStrength(body) {
+  mkdirSync(path.dirname(strengthFile), { recursive: true });
+  writeFileSync(strengthFile, JSON.stringify(body));
+}
+
+async function runStrength(force) {
+  if (strengthRun) return strengthRun;
+  strengthRun = (async () => {
+    const saved = readStrength();
+    const strength = await loadModule("bot/lib/strength.ts");
+    const age = saved?.builtAt ? Date.now() - Date.parse(saved.builtAt) : Infinity;
+    if (!force && saved?.ready && saved.ruleVersion === strength.STRENGTH_RULE && age < STRENGTH_FRESH_MS) return saved;
+    const report = await strength.strengthReport();
+    if (report.ok) writeStrength(report);
+    return report;
+  })().finally(() => {
+    strengthRun = null;
+  });
+  return strengthRun;
 }
 
 const premarketFile = path.join(here, ".cache", "preopen-latest.json");
