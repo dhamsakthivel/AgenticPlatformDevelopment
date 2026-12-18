@@ -218,6 +218,7 @@
         <button type="button" class="secondary" id="orb">ORB</button>
         <button type="button" class="secondary" id="profile">Profile</button>
         <button type="button" class="secondary" id="signal">Signal</button>
+        <button type="button" class="secondary" id="levels">Levels</button>
         <button type="button" class="secondary" id="strength">Strength</button>
         <button type="button" class="secondary" id="range">52-week</button>
         <button type="button" class="secondary" id="danger">Danger</button>
@@ -348,6 +349,7 @@
     let orbPayload = null;
     let profilePayload = null;
     let signalPayload = null;
+    let levelsPayload = null;
     let strengthPayload = null;
     let rangePayload = null;
     let patternPayload = null;
@@ -632,7 +634,7 @@
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · 30-minute market strength · top 5 at the 52-week high and low · danger zones · opening range · market profile · buy, sell, and watch · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · 30-minute market strength · top 5 at the 52-week high and low · danger zones · opening range · market profile · buy, sell, and watch · short and buy levels · top 3 new shorts · top 3 new longs · MCX crude, natural gas, and gold</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
@@ -657,6 +659,10 @@
           <h2>Buy, sell, watch</h2>
           <p class="hint">Loading the profile, open interest, and RSI…</p>
         </div>
+        <div id="gate-levels">
+          <h2>Short and buy levels</h2>
+          <p class="hint">Loading the option-chain levels…</p>
+        </div>
         <h2>Top 3 new shorts</h2>
         <p class="hint">A name needs new shorts on at least two of the last three sessions. More of those sessions ranks first.</p>
         ${directionRows(gate.shorts)}
@@ -677,6 +683,7 @@
       loadGateOrb(token, fresh);
       loadGateProfile(token, fresh);
       loadGateSignal(token, fresh);
+      loadGateLevels(token);
       loadGateStrength(token, fresh);
     }
     function fillGateMcx(token) {
@@ -1472,6 +1479,124 @@
       } catch (error) {
         if (token !== viewToken || !slot) return;
         slot.innerHTML = `<h2>Buy, sell, watch</h2><p class="error">${escapeHtml(error.message || "The signal did not load.")}</p>`;
+      }
+    }
+    function levelsTable(title, rows) {
+      const body = (rows || []).map((row) => `
+        <tr>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.check || "")}</div></td>
+          <td>${num(row.spot)}</td>
+          <td>${num(row.buy)}<div class="hint">${row.buyGap == null ? "" : `${num(row.buyGap)}% under`}</div></td>
+          <td>${row.buyBreakeven == null ? "—" : num(row.buyBreakeven)}<div class="hint">${row.buyPremium == null ? "" : `put ${num(row.buyPremium)}`}</div></td>
+          <td>${num(row.short)}<div class="hint">${row.shortGap == null ? "" : `${num(row.shortGap)}% above`}</div></td>
+          <td>${row.shortBreakeven == null ? "—" : num(row.shortBreakeven)}<div class="hint">${row.shortPremium == null ? "" : `call ${num(row.shortPremium)}`}</div></td>
+          <td class="${row.use === "Sell the put" ? "up" : row.use === "Sell the call" ? "down" : "range"}"><b>${escapeHtml(row.use || "")}</b></td>
+        </tr>`).join("");
+      return `
+        <h2>${escapeHtml(title)}</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Price</th><th>Buy level</th><th>Put breakeven</th><th>Short level</th><th>Call breakeven</th><th>Use</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='7'>None.</td></tr>"}</tbody>
+          </table>
+        </div>`;
+    }
+    function levelsBody(report, gate) {
+      const take = (rows) => gate ? (rows || []).slice(0, 5) : (rows || []);
+      return `
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        ${levelsTable("Sell the put", take(report.sellPuts))}
+        ${levelsTable("Sell the call", take(report.sellCalls))}
+        ${gate ? "" : levelsTable("Between the walls", report.between)}
+        ${report.missed ? `<p class="hint">${num(report.missed, 0)} names did not return a chain.</p>` : ""}
+        ${gate ? `<p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-levels">Open the levels board</button></p>` : ""}`;
+    }
+    function paintLevels(report) {
+      levelsPayload = report;
+      if (!report.ready) {
+        board.innerHTML = `
+          <div class="head">
+            <div>
+              <h2 class="name">Short and buy levels</h2>
+            </div>
+            <button type="button" class="secondary" id="refresh-levels">Run now</button>
+          </div>
+          <p class="hint">${escapeHtml(report.note || "Run the chain to mark a buy level and a short level for every F&O name.")}</p>`;
+        board.querySelector("#refresh-levels")?.addEventListener("click", () => loadLevels(true));
+        return;
+      }
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Short and buy levels</h2>
+            <p class="sub">${escapeHtml(report.expiry || "")} · ${num((report.sellPuts || []).length, 0)} sell the put · ${num((report.sellCalls || []).length, 0)} sell the call · ${num((report.between || []).length, 0)} between</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-levels">Refresh</button>
+        </div>
+        ${levelsBody(report, false)}`;
+      board.querySelector("#refresh-levels")?.addEventListener("click", () => loadLevels(true));
+      wireSymbols();
+    }
+    async function loadLevels(fresh) {
+      const token = ++viewToken;
+      if (!fresh && levelsPayload) {
+        paintLevels(levelsPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">${fresh ? "Reading the nearest option chain for every F&O name…" : "Loading short and buy levels…"}</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading short and buy levels…";
+      try {
+        const response = await fetch(fresh ? "/api/levels?fresh=1" : "/api/levels", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The levels did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Short and buy levels are loaded. Open a name for the full board.";
+        paintLevels(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The levels did not answer in time." : (error.message || "The levels did not answer."))}</p>`;
+      }
+    }
+    function bindLevelSymbols(root) {
+      root?.querySelectorAll("[data-symbol]").forEach((button) => {
+        button.addEventListener("click", () => {
+          symbolInput.value = button.dataset.symbol;
+          loadSymbol(button.dataset.symbol);
+        });
+      });
+    }
+    function fillGateLevels(token) {
+      if (token !== viewToken || !levelsPayload) return;
+      const slot = document.querySelector("#gate-levels");
+      if (!slot) return;
+      if (!levelsPayload.ready) {
+        slot.innerHTML = `<h2>Short and buy levels</h2><p class="hint">${escapeHtml(levelsPayload.note || "")}</p><p class="hint"><button type="button" class="secondary" id="open-levels">Open the levels board</button></p>`;
+        slot.querySelector("#open-levels")?.addEventListener("click", () => loadLevels(false));
+        return;
+      }
+      slot.innerHTML = `<h2>Short and buy levels</h2><p class="hint">${escapeHtml(levelsPayload.expiry || "")}. The buy level is the heaviest put wall within 5% under the price. The short level is the heaviest call wall within 5% above it. Sell the put is the closer buy wall. Sell the call is the closer short wall.</p>${levelsBody(levelsPayload, true)}`;
+      slot.querySelector("#open-levels")?.addEventListener("click", () => loadLevels(false));
+      bindLevelSymbols(slot);
+    }
+    async function loadGateLevels(token) {
+      const slot = document.querySelector("#gate-levels");
+      try {
+        if (levelsPayload) {
+          fillGateLevels(token);
+          return;
+        }
+        const response = await fetch("/api/levels", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) throw new Error(payload.error || "The levels did not load.");
+        levelsPayload = payload;
+        fillGateLevels(token);
+      } catch (error) {
+        if (token !== viewToken || !slot) return;
+        slot.innerHTML = `<h2>Short and buy levels</h2><p class="error">${escapeHtml(error.message || "The levels did not load.")}</p>`;
       }
     }
     function strengthCard(index) {
@@ -2535,6 +2660,7 @@
     document.querySelector("#orb").addEventListener("click", () => loadOrb(false));
     document.querySelector("#profile").addEventListener("click", () => loadProfile(false));
     document.querySelector("#signal").addEventListener("click", () => loadSignal(false));
+    document.querySelector("#levels").addEventListener("click", () => loadLevels(false));
     document.querySelector("#strength").addEventListener("click", () => loadStrength(false));
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#danger").addEventListener("click", () => loadDanger(false));

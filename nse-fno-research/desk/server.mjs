@@ -383,6 +383,11 @@ const server = createServer(async (req, res) => {
       sendJson(res, report.ok === false ? 502 : 200, report);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/levels") {
+      const report = await runLevels(url.searchParams.get("fresh") === "1");
+      sendJson(res, report.ok === false ? 502 : 200, report);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/danger") {
       if (url.searchParams.get("fresh") === "1") {
         const report = await runDanger();
@@ -814,6 +819,44 @@ async function runSignal() {
     signalRun = null;
   });
   return signalRun;
+}
+
+const levelsFile = path.join(here, ".cache", "levels-latest.json");
+let levelsRun = null;
+
+function readLevels() {
+  try {
+    return JSON.parse(readFileSync(levelsFile, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeLevels(body) {
+  mkdirSync(path.dirname(levelsFile), { recursive: true });
+  writeFileSync(levelsFile, JSON.stringify(body));
+}
+
+async function runLevels(force) {
+  if (levelsRun) return levelsRun;
+  levelsRun = (async () => {
+    const saved = readLevels();
+    const levels = await loadModule("bot/lib/levels.ts");
+    if (!force && saved?.ready && saved.ruleVersion === levels.LEVELS_RULE) return saved;
+    if (!force) {
+      return {
+        ok: true,
+        ready: false,
+        note: "Short and buy levels read the nearest option chain for every F&O name. Run the board to build them.",
+      };
+    }
+    const report = await levels.levelsReport();
+    if (report.ok) writeLevels(report);
+    return report;
+  })().finally(() => {
+    levelsRun = null;
+  });
+  return levelsRun;
 }
 
 const strengthFile = path.join(here, ".cache", "strength-latest.json");

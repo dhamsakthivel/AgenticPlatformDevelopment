@@ -566,6 +566,139 @@ async function loadOiScan(): Promise<OiScan | ChainFailure> {
   return scan;
 }
 
+export type BookStrike = {
+  strike: number;
+  callOi: number;
+  callChange: number;
+  callLtp: number | null;
+  putOi: number;
+  putChange: number;
+  putLtp: number | null;
+};
+
+export type UnderlyingBook = {
+  symbol: string;
+  underlying: number | null;
+  strikes: BookStrike[];
+};
+
+export type FnoBooks = {
+  ok: true;
+  expiry: string;
+  asOf: string | null;
+  scanned: number;
+  missed: number;
+  books: UnderlyingBook[];
+};
+
+function bookSide(node: unknown): { oi: number; change: number; ltp: number | null } {
+  const item = record(node);
+  if (!item) return { oi: 0, change: 0, ltp: null };
+  const ltp = num(item.lastPrice);
+  return {
+    oi: num(item.openInterest) ?? 0,
+    change: num(item.changeinOpenInterest) ?? 0,
+    ltp: ltp !== null && ltp > 0 ? ltp : null,
+  };
+}
+
+export function strikesFromRows(rows: unknown[]): BookStrike[] {
+  const out: BookStrike[] = [];
+  for (const row of rows) {
+    const item = record(row);
+    const strike = num(item?.strikePrice);
+    if (strike === null) continue;
+    const call = bookSide(item?.CE);
+    const put = bookSide(item?.PE);
+    if (call.oi === 0 && put.oi === 0) continue;
+    out.push({
+      strike,
+      callOi: call.oi,
+      callChange: call.change,
+      callLtp: call.ltp,
+      putOi: put.oi,
+      putChange: put.change,
+      putLtp: put.ltp,
+    });
+  }
+  out.sort((left, right) => left.strike - right.strike);
+  return out;
+}
+
+async function oneBook(symbol: string, expiry: string, type: "Equity" | "Indices"): Promise<UnderlyingBook | null> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const cookie = await nseSession(attempt > 0);
+      const chain = await nseGet(
+        `/option-chain-v3?type=${type}&symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}`,
+        cookie,
+      );
+      const records = record(record(chain)?.records);
+      const rows = Array.isArray(records?.data) ? records.data : [];
+      if (rows.length === 0) return null;
+      return {
+        symbol,
+        underlying: num(records?.underlyingValue),
+        strikes: strikesFromRows(rows),
+      };
+    } catch {
+      session = undefined;
+    }
+  }
+  return null;
+}
+
+async function nearestExpiry(symbol: string): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const cookie = await nseSession(attempt > 0);
+      const info = await nseGet(`/option-chain-contract-info?symbol=${encodeURIComponent(symbol)}`, cookie);
+      return strings(record(info)?.expiryDates)[0] ?? null;
+    } catch {
+      session = undefined;
+    }
+  }
+  return null;
+}
+
+export async function loadFnoBooks(): Promise<FnoBooks | ChainFailure> {
+  let cookie = await nseSession();
+  let underlyings: unknown;
+  try {
+    underlyings = await nseGet("/live-analysis-oi-spurts-underlyings", cookie);
+  } catch {
+    session = undefined;
+    cookie = await nseSession(true);
+    underlyings = await nseGet("/live-analysis-oi-spurts-underlyings", cookie);
+  }
+  const listed = Array.isArray(record(underlyings)?.data) ? (record(underlyings)?.data as unknown[]) : [];
+  const symbols = listed
+    .map((row) => str(record(row)?.symbol))
+    .filter((symbol): symbol is string => symbol !== null && !SCAN_INDEXES.has(symbol));
+  if (symbols.length === 0) return { ok: false, error: "NSE returned no F&O underlyings." };
+  const expiry = await nearestExpiry("RELIANCE");
+  if (!expiry) return { ok: false, error: "NSE returned no equity option expiry." };
+  const equity = await mapPool(symbols, 6, async (symbol) => oneBook(symbol, expiry, "Equity"));
+  const indexes: UnderlyingBook[] = [];
+  let missed = equity.filter((book) => book === null).length;
+  for (const symbol of ["NIFTY", "BANKNIFTY"]) {
+    const indexExpiry = await nearestExpiry(symbol);
+    const book = indexExpiry ? await oneBook(symbol, indexExpiry, "Indices") : null;
+    if (book && book.strikes.length > 0) indexes.push(book);
+    else missed += 1;
+  }
+  const books = [...indexes, ...equity.filter((book): book is UnderlyingBook => book !== null && book.strikes.length > 0)];
+  missed += equity.filter((book) => book !== null && book.strikes.length === 0).length;
+  return {
+    ok: true,
+    expiry,
+    asOf: str(record(underlyings)?.timestamp),
+    scanned: symbols.length + 2,
+    missed,
+    books,
+  };
+}
+
 export function oiPatternScan(fresh = false): Promise<OiScan | ChainFailure> {
   if (!fresh && scanCache && scanCache.exp > Date.now()) return Promise.resolve(scanCache.value);
   if (!fresh && scanFlight) return scanFlight;
