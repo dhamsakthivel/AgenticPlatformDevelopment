@@ -12,7 +12,8 @@
     "orb:test": "node --experimental-strip-types bot/lib/orb.test.ts",
     "profile:test": "node --experimental-strip-types bot/lib/profile.test.ts",
     "signal:test": "node --experimental-strip-types bot/lib/signal.test.ts",
-    "strength:test": "node --experimental-strip-types bot/lib/strength.test.ts"
+    "strength:test": "node --experimental-strip-types bot/lib/strength.test.ts",
+    "levels:test": "node --experimental-strip-types bot/lib/levels.test.ts"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.6.0",
