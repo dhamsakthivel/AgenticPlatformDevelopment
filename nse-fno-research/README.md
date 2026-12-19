@@ -25,6 +25,8 @@ Stop an old desk with Ctrl+C before you start it again. `npm run desk` must run 
 
 The desk listens on `127.0.0.1:4173` and starts the agent on `127.0.0.1:3921` when it is not already running. Set `DESK_PORT`, `AGENT_PORT`, or `AGENT_URL` to use other addresses.
 
+The published desk keeps each saved board, including the premarket Buy and Sell archive, in its database. Written notes still need the local agent.
+
 The generic playground is still available:
 
 1. Run `npx --yes "@grok/agent-sdk@0.6.0" login` if you are not signed in to Cursor.

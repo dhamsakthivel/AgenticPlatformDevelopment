@@ -6,15 +6,23 @@
   "scripts": {
     "check": "tsc --noEmit",
     "dev": "agent-sdk dev",
-    "desk": "node desk/server.mjs",
+    "desk": "node scripts/build-libs.mjs && node desk/server.mjs",
+    "build": "node scripts/build-libs.mjs && next build && node scripts/migrate.mjs",
+    "start": "next start",
     "preopen:test": "node --experimental-strip-types bot/lib/preopen-archive.test.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.3.14",
     "@grok/agent-sdk": "^0.6.0",
+    "next": "^16.1.1",
+    "pg": "^8.16.3",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "typescript": "6.0.3",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
-    "typescript": "6.0.3"
+    "@types/react": "19.3.4"
   }
 }
