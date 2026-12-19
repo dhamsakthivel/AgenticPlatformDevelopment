@@ -165,6 +165,33 @@ async function nseExpiry(symbol: string): Promise<string | null> {
   return dates[0] ?? null;
 }
 
+function nseStyleDate(isoDay: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
+  if (!match) return null;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(match[2]) - 1];
+  if (!month) return null;
+  return `${match[3]}-${month}-${match[1]}`;
+}
+
+async function calendarExpiry(exchange: "nse" | "bse", year: number): Promise<string[]> {
+  const response = await fetch(`https://api.dharun.dev/v1/expiries?exchange=${exchange}&year=${year}`, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) return [];
+  const body = (await response.json()) as { data?: { date?: unknown }[] };
+  return (body.data ?? []).map((row) => (typeof row.date === "string" ? row.date : "")).filter(Boolean);
+}
+
+async function sensexExpiry(): Promise<string | null> {
+  const today = istDay(Math.floor(Date.now() / 1000));
+  const year = Number(today.slice(0, 4));
+  const dates = [...(await calendarExpiry("bse", year)), ...(await calendarExpiry("bse", year + 1))];
+  const next = dates.find((day) => day >= today);
+  return next ? nseStyleDate(next) : null;
+}
+
 let cache: { exp: number; value: ReversalReport } | undefined;
 
 export async function reversalReport(): Promise<ReversalReport> {
@@ -173,7 +200,12 @@ export async function reversalReport(): Promise<ReversalReport> {
     try {
       const chart = await loadBars(index.yahoo);
       const read = detectReversal(chart.bars);
-      const expiry = index.nse ? await nseExpiry(index.nse) : null;
+      let expiry: string | null = null;
+      try {
+        expiry = index.nse ? await nseExpiry(index.nse) : await sensexExpiry();
+      } catch {
+        expiry = null;
+      }
       const previousClose = chart.previousClose;
       const changePercent = read.price !== null && previousClose ? round(((read.price - previousClose) / previousClose) * 100, 2) : null;
       return {
@@ -189,7 +221,7 @@ export async function reversalReport(): Promise<ReversalReport> {
         side: read.side,
         detail: read.detail,
         expiry,
-        expiryNote: expiry ? `Nearest expiry ${expiry}.` : "Sensex expiry is not in this feed.",
+        expiryNote: expiry ? `Nearest expiry ${expiry}.` : "Expiry did not load.",
         asOf: chart.asOf === null ? null : istStamp(chart.asOf),
         sessionDate: chart.bars[0] ? istDay(chart.bars[0].time) : null,
       } satisfies IndexReversal;
@@ -208,7 +240,7 @@ export async function reversalReport(): Promise<ReversalReport> {
         side: "none" as const,
         detail: "The index chart did not load.",
         expiry: null,
-        expiryNote: index.nse ? "Expiry did not load." : "Sensex expiry is not in this feed.",
+        expiryNote: "Expiry did not load.",
         asOf: null,
         sessionDate: null,
       } satisfies IndexReversal;

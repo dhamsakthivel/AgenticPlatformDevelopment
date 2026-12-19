@@ -2119,17 +2119,17 @@
         document.querySelector("#alarm-status").textContent = "The reversal read did not load.";
       }
     }
-    document.querySelector("#alarm-enable").addEventListener("click", async () => {
+    document.querySelector("#alarm-enable").addEventListener("click", () => {
       alarmArmed = true;
       document.querySelector("#alarm-enable").textContent = "Reversal alarm on";
       playAlarm();
-      if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
       const active = [...document.querySelectorAll(".alarm-card.up, .alarm-card.down")].map((card) => card.innerText.replace(/\s+/g, " ").trim());
       if (active.length > 0) {
         const banner = document.querySelector("#alarm-banner");
         banner.textContent = active.join(" · ");
         banner.classList.add("show");
       }
+      if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
       loadReversal();
     });
     loadReversal();
