@@ -270,6 +270,12 @@
     .scan-pane table { margin-top: 0; }
     .scan-pane th, .scan-pane td { padding: 5px 6px; }
     .scan-pane td.rank, .scan-pane th.rank { text-align: right; color: var(--muted); width: 28px; }
+    .volume-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-top: 8px; }
+    .jumps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .jumps a { color: var(--focus); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; text-decoration: none; font-size: 12px; }
+    .board-section { scroll-margin-top: 168px; }
+    tr.candle-detail td { text-align: left; white-space: normal; color: var(--muted); font-family: var(--sans); font-size: 12px; padding-top: 0; }
+    tr.candle-detail .hint { max-width: none; }
     @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
     @keyframes shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
     @keyframes flash-up { from { background: var(--up-bg); } to { background: transparent; } }
@@ -1192,6 +1198,7 @@
           return;
         }
         statusEl.innerHTML = "<strong>Desk ready</strong><br />Figures, Stage 2, open interest, news, and deals are loaded.";
+        markNav("");
         paint(payload.market?.result, payload.results?.result, payload.brief, payload.screen, payload.optionChain, payload.volume);
       } catch (error) {
         if (token !== viewToken) return;
@@ -1341,7 +1348,7 @@
         </div>
         <p class="hint">${place} Highest put OI is the strike with the most put contracts. Highest call OI is the strike with the most call contracts.</p>`;
       return `
-        <h2>Open interest</h2>
+        <h2 id="open-interest" class="board-section">Open interest</h2>
         <p>${escapeHtml(chain.biasDetail || "")}</p>
         <p class="hint">${escapeHtml(chain.nseSymbol || "")} · expiry ${escapeHtml(chain.expiry || "—")} · as of ${escapeHtml(chain.asOf || "time unavailable")} · underlying ${num(chain.underlying)} · <a href="https://www.nseindia.in/option-chain" target="_blank" rel="noopener noreferrer">NSE option chain</a></p>
         <div class="metrics">
@@ -1375,7 +1382,7 @@
         </tr>`).join("");
       const principles = (read.principles || []).map((line) => `<li>${escapeHtml(line)}</li>`).join("");
       return `
-        <h2>Option buy</h2>
+        <h2 id="option-buy" class="board-section">Option buy</h2>
         <p class="bias ${tone}">${escapeHtml(side)}</p>
         <p>${escapeHtml(read.reason || "")}</p>
         <div class="metrics">
@@ -1422,7 +1429,7 @@
           <td>${level.side === "support" ? "Below price" : level.side === "resistance" ? "Above price" : "At price"}</td>
         </tr>`).join("");
       return `
-        <h2>Day levels</h2>
+        <h2 id="day-levels" class="board-section">Day levels</h2>
         <p class="hint">Previous session ${escapeHtml(levels.sessionDate || "date unavailable")}. Pivot is (high + low + close) / 3. Resistance 1 is 2 × pivot − low. Support 1 is 2 × pivot − high.</p>
         <div class="metrics">
           <div class="metric"><span>Nearest support</span><b>${levels.nearestSupport ? num(levels.nearestSupport.price) : "—"}</b><span>${escapeHtml(levels.nearestSupport?.name || "None below the price")}</span></div>
@@ -1448,13 +1455,16 @@
           <td>${num(candle.open)} → ${num(candle.close)}</td>
           <td>${num(candle.volumeMultiple, 1)}×</td>
           <td class="${candle.side === "Buy" ? "up" : candle.side === "Sell" ? "down" : ""}">${escapeHtml(candle.side || "")}</td>
-          <td>${candle.followUp ? "Yes" : "No"}<div class="hint">${escapeHtml(candle.followUpDetail || "")}</div></td>
-          <td>${escapeHtml(candle.oi || "")}<div class="hint">${escapeHtml(candle.oiDetail || "")}</div></td>
-          <td class="${candle.decision === "Buy" ? "up" : candle.decision === "Sell" ? "down" : ""}"><b>${escapeHtml(candle.decision || "")}</b><div class="hint">${escapeHtml(candle.reason || "")}</div></td>
+          <td>${candle.followUp ? "Yes" : "No"}</td>
+          <td>${escapeHtml(candle.oi || "")}</td>
+          <td class="${candle.decision === "Buy" ? "up" : candle.decision === "Sell" ? "down" : ""}"><b>${escapeHtml(candle.decision || "")}</b></td>
+        </tr>
+        <tr class="candle-detail">
+          <td colspan="7">${escapeHtml(candle.followUpDetail || "")} ${escapeHtml(candle.oiDetail || "")} ${escapeHtml(candle.reason || "")}</td>
         </tr>`).join("");
       return `
-        <h2>10-minute volume</h2>
-        <div class="head">
+        <h2 id="volume" class="board-section">10-minute volume</h2>
+        <div class="volume-head">
           <p>${escapeHtml(lead?.reason || "No very high volume 10-minute candle in the last five sessions.")}</p>
           <div class="bias ${tone}">${escapeHtml(volume.decision || "None")}</div>
         </div>
@@ -1465,6 +1475,32 @@
           </table>
         </div>
         <p class="hint">${escapeHtml(volume.note || "")}</p>`;
+    }
+    function quickRead(market, volume, chain) {
+      const buy = chain?.optionBuy;
+      const option = buy?.side === "call" || buy?.side === "put"
+        ? `${buy.side === "call" ? "Call" : "Put"} ${num(buy.strike, 0)}`
+        : "No option buy";
+      const optionDetail = buy?.expiry ? `${buy.expiry} · ${num(buy.daysToExpiry, 0)} days` : "Expiry unavailable";
+      const volumeWord = volume?.applicable ? (volume.decision || "None") : "—";
+      const oi = oiStatus(chain);
+      const support = market.dayLevels?.nearestSupport;
+      const resistance = market.dayLevels?.nearestResistance;
+      return `
+        <div class="metrics">
+          <div class="metric"><span>Volume</span><b>${escapeHtml(volumeWord)}</b><span>10-minute decision</span></div>
+          <div class="metric"><span>Open interest</span><b>${escapeHtml(oi.word)}</b><span>Put and call change</span></div>
+          <div class="metric"><span>Option strike</span><b>${escapeHtml(option)}</b><span>${escapeHtml(optionDetail)}</span></div>
+          <div class="metric"><span>Support / resistance</span><b>${support ? num(support.price) : "—"} / ${resistance ? num(resistance.price) : "—"}</b><span>${escapeHtml(support?.name || "Support")} · ${escapeHtml(resistance?.name || "Resistance")}</span></div>
+        </div>
+        <nav class="jumps" aria-label="Board sections">
+          <a href="#option-buy">Option buy</a>
+          <a href="#open-interest">Open interest</a>
+          <a href="#day-levels">Day levels</a>
+          <a href="#volume">Volume</a>
+          <a href="#stage-2">Stage 2</a>
+          <a href="#news">News</a>
+        </nav>`;
     }
     function paint(market, results, brief, screen, optionChain, volume) {
       if (!market || market.ok === false) {
@@ -1532,8 +1568,10 @@
         <p class="price">${num(market.price)} <span class="${changeClass(change)}">${signed(change)}% today</span></p>
         <p class="sub">${escapeHtml(market.trendDetail || "")}</p>
         ${market.corporateAction ? `<p class="banner">${escapeHtml(market.corporateAction)}</p>` : ""}
-        ${volumeBlock(volume)}
+        ${quickRead(market, volume, optionChain)}
+        ${oiBlock(optionChain)}
         ${dayLevelsBlock(market.dayLevels)}
+        ${volumeBlock(volume)}
         <div class="metrics">
           <div class="metric"><span>SMA 20</span><b>${num(market.sma20)}</b></div>
           <div class="metric"><span>SMA 50</span><b>${num(market.sma50)}</b></div>
@@ -1548,10 +1586,9 @@
           <div class="track">${marks}</div>
           <div class="scale"><span>52-week low ${num(low)}</span><span>20 sessions ${num(market.range20?.low)}–${num(market.range20?.high)}</span><span>52-week high ${num(high)}</span></div>
         </div>
-        ${stageBlock(screen)}
-        ${oiBlock(optionChain)}
+        <div id="stage-2" class="board-section">${stageBlock(screen)}</div>
         ${resultsBlock}
-        ${briefBlock(brief)}
+        <div id="news" class="board-section">${briefBlock(brief)}</div>
         <h2>Agent note</h2>
         <div class="note" id="note"><p class="hint">Use “Write the note” to ask the agent. The figures above already come from its tools.</p></div>
         <p class="gap">Outside this feed: ${(market.coverage?.notIncluded || []).map(escapeHtml).join(", ")}. ${escapeHtml(market.coverage?.priceDelay || "")} This is research context, not investment advice or a trade recommendation.</p>
