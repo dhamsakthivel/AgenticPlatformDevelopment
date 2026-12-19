@@ -261,6 +261,15 @@
     .skeleton i:nth-child(2) { width: 82%; }
     .skeleton i:nth-child(3) { width: 64%; }
     .empty { border: 1px dashed var(--line); border-radius: 8px; padding: 16px; color: var(--muted); }
+    .scan-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+    .scan-tools input { width: min(240px, 100%); }
+    .scan-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .scan-pane { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+    .scan-pane h2 { margin: 0 0 6px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .scan-pane .table-wrap { max-height: 62vh; }
+    .scan-pane table { margin-top: 0; }
+    .scan-pane th, .scan-pane td { padding: 5px 6px; }
+    .scan-pane td.rank, .scan-pane th.rank { text-align: right; color: var(--muted); width: 28px; }
     @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
     @keyframes shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
     @keyframes flash-up { from { background: var(--up-bg); } to { background: transparent; } }
@@ -273,7 +282,9 @@
       .command { grid-template-columns: 1fr; }
       main.workspace { grid-template-columns: 1fr; }
       aside { border-right: 0; border-bottom: 1px solid var(--line); }
-      .metrics, .metrics.three, .chart-grid { grid-template-columns: 1fr; }
+      .metrics, .metrics.three, .chart-grid, .scan-split { grid-template-columns: 1fr; }
+      .scan-pane th:nth-child(6), .scan-pane td:nth-child(6),
+      .scan-pane th:nth-child(7), .scan-pane td:nth-child(7) { display: none; }
       section.board { padding: 12px; }
       .price { font-size: 28px; }
       .head { top: 0; position: static; }
@@ -410,38 +421,67 @@
     }
 
     let scanPayload = null;
-    function scanRows(title, rows) {
-      const body = (rows || []).map((row) => `
+    function scanTilt(row) {
+      return Math.abs(row.callChange || 0) + Math.abs(row.putChange || 0);
+    }
+    function scanRows(title, rows, tone) {
+      const body = (rows || []).map((row, index) => `
         <tr>
+          <td class="rank">${index + 1}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button></td>
           <td>${num(row.underlying)}</td>
           <td class="${changeClass(row.changePercent)}">${signed(row.changePercent)}%</td>
+          <td>${num(scanTilt(row), 0)}</td>
           <td class="${row.callChange > 0 ? "up-text" : "down-text"}">${signed(row.callChange, 0)}</td>
           <td class="${row.putChange > 0 ? "up-text" : "down-text"}">${signed(row.putChange, 0)}</td>
         </tr>`).join("");
       return `
-        <h2>${escapeHtml(title)} <span class="hint">${(rows || []).length}</span></h2>
-        <table>
-          <thead><tr><th>Symbol</th><th>Underlying</th><th>Change</th><th>Call change</th><th>Put change</th></tr></thead>
-          <tbody>${body || "<tr><td colspan='5'>None on this scan.</td></tr>"}</tbody>
-        </table>`;
+        <section class="scan-pane">
+          <h2>${escapeHtml(title)} <span class="bias ${tone}">${(rows || []).length}</span></h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th class="rank">#</th><th>Symbol</th><th>Last</th><th>Change</th><th>Tilt</th><th>Call</th><th>Put</th></tr></thead>
+              <tbody>${body || "<tr><td colspan='7'>None on this scan.</td></tr>"}</tbody>
+            </table>
+          </div>
+        </section>`;
     }
     function paintScan(scan) {
       scanPayload = scan;
-      const matched = (scan.callLoaded?.length || 0) + (scan.putLoaded?.length || 0);
+      const calls = scan.callLoaded?.length || 0;
+      const puts = scan.putLoaded?.length || 0;
+      const matched = calls + puts;
       board.innerHTML = `
         <div class="head">
           <div>
             <h2 class="name">F&amp;O scan</h2>
-            <p class="sub">Nearest expiry ${escapeHtml(scan.expiry || "—")} · ${escapeHtml(scan.asOf || "time unavailable")} · ${matched} of ${num(scan.scanned, 0)} names</p>
+            <p class="sub">Nearest expiry ${escapeHtml(scan.expiry || "—")} · ${escapeHtml(scan.asOf || "time unavailable")}</p>
           </div>
           <button type="button" class="secondary" id="refresh-scan">Refresh</button>
         </div>
+        <div class="metrics three">
+          <div class="metric"><span>Call loaded, put unwound</span><b>${calls}</b></div>
+          <div class="metric"><span>Put loaded, call unwound</span><b>${puts}</b></div>
+          <div class="metric"><span>Names scanned</span><b>${matched} / ${num(scan.scanned, 0)}</b></div>
+        </div>
+        <div class="scan-tools">
+          <input id="scan-filter" type="search" placeholder="Find a symbol" autocomplete="off" />
+          <p class="hint">Tilt is the call change plus the put change. The largest tilt is first. Click a heading to sort.</p>
+        </div>
+        <div class="scan-split">
+          ${scanRows("Call loaded, put unwound", scan.callLoaded, "down")}
+          ${scanRows("Put loaded, call unwound", scan.putLoaded, "up")}
+        </div>
         <p class="hint">${escapeHtml(scan.note || "")}</p>
-        ${scanRows("Call loaded, put unwound", scan.callLoaded)}
-        ${scanRows("Put loaded, call unwound", scan.putLoaded)}
         ${scan.missed ? `<p class="hint">${num(scan.missed, 0)} names did not return a chain.</p>` : ""}`;
       board.querySelector("#refresh-scan")?.addEventListener("click", () => loadScan(true));
+      board.querySelector("#scan-filter")?.addEventListener("input", (event) => {
+        const query = event.target.value.trim().toUpperCase();
+        board.querySelectorAll(".scan-pane tbody tr").forEach((row) => {
+          const symbol = row.querySelector("[data-symbol]")?.dataset.symbol || "";
+          row.hidden = Boolean(query) && !symbol.includes(query);
+        });
+      });
       wireSymbols();
     }
     let morningPayload = null;
