@@ -2,6 +2,8 @@
 // https://www.nseindia.in/option-chain
 // The chain is fetched when the symbol is loaded. It is the latest payload that page returns.
 
+import { daysToExpiry, suggestOptionBuy, type BuyQuote, type OptionBuyRead } from "./optionbuy.js";
+
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 const PAGE = "https://www.nseindia.in/option-chain";
@@ -52,6 +54,7 @@ export type OptionChain = {
   maxPutStrike: number | null;
   maxPutOi: number | null;
   strikes: ChainStrike[];
+  optionBuy: OptionBuyRead;
   source: "https://www.nseindia.in/option-chain";
   note: string;
 };
@@ -192,13 +195,23 @@ function nseSymbol(target: ChainTarget): string | null {
   return ticker.length > 0 ? ticker : null;
 }
 
-function side(node: unknown): { oi: number | null; change: number | null; iv: number | null } {
+function side(node: unknown): {
+  oi: number | null;
+  change: number | null;
+  iv: number | null;
+  last: number | null;
+  bid: number | null;
+  ask: number | null;
+} {
   const item = record(node);
-  if (!item) return { oi: null, change: null, iv: null };
+  if (!item) return { oi: null, change: null, iv: null, last: null, bid: null, ask: null };
   return {
     oi: num(item.openInterest),
     change: num(item.changeinOpenInterest),
     iv: num(item.impliedVolatility),
+    last: num(item.lastPrice),
+    bid: num(item.bidprice) ?? num(item.bidPrice),
+    ask: num(item.askPrice) ?? num(item.askprice),
   };
 }
 
@@ -251,6 +264,7 @@ function summarize(rows: unknown[], underlying: number | null): {
   maxPutStrike: number | null;
   maxPutOi: number | null;
   strikes: ChainStrike[];
+  book: BuyQuote[];
 } {
   let callOi = 0;
   let putOi = 0;
@@ -262,7 +276,8 @@ function summarize(rows: unknown[], underlying: number | null): {
   let maxCallOi: number | null = null;
   let maxPutStrike: number | null = null;
   let maxPutOi: number | null = null;
-  const parsed: { strike: number; callOi: number | null; callChange: number | null; callIv: number | null; putOi: number | null; putChange: number | null; putIv: number | null }[] = [];
+  const parsed: BuyQuote[] = [];
+  const changes: { strike: number; callChange: number | null; putChange: number | null }[] = [];
   for (const row of rows) {
     const item = record(row);
     const strike = num(item?.strikePrice);
@@ -290,14 +305,20 @@ function summarize(rows: unknown[], underlying: number | null): {
     parsed.push({
       strike,
       callOi: call.oi,
-      callChange: call.change,
       callIv: call.iv,
       putOi: put.oi,
-      putChange: put.change,
       putIv: put.iv,
+      callLast: call.last,
+      putLast: put.last,
+      callBid: call.bid,
+      putBid: put.bid,
+      callAsk: call.ask,
+      putAsk: put.ask,
     });
+    changes.push({ strike, callChange: call.change, putChange: put.change });
   }
   parsed.sort((a, b) => a.strike - b.strike);
+  changes.sort((a, b) => a.strike - b.strike);
   let atm = 0;
   if (parsed.length > 0) {
     const spot = underlying !== null && underlying > 0 ? underlying : parsed[Math.floor(parsed.length / 2)].strike;
@@ -321,8 +342,38 @@ function summarize(rows: unknown[], underlying: number | null): {
     maxCallOi,
     maxPutStrike,
     maxPutOi,
-    strikes: slice.map((row) => ({ ...row, atTheMoney: row.strike === parsed[atm]?.strike })),
+    strikes: slice.map((row) => {
+      const change = changes.find((item) => item.strike === row.strike);
+      return {
+        strike: row.strike,
+        atTheMoney: row.strike === parsed[atm]?.strike,
+        callOi: row.callOi,
+        callChange: change?.callChange ?? null,
+        callIv: row.callIv,
+        putOi: row.putOi,
+        putChange: change?.putChange ?? null,
+        putIv: row.putIv,
+      };
+    }),
+    book: parsed,
   };
+}
+
+async function loadBook(
+  type: string,
+  symbol: string,
+  expiry: string,
+  cookie: string,
+): Promise<{ underlying: number | null; asOf: string | null; totals: ReturnType<typeof summarize> } | null> {
+  const chain = await nseGet(
+    `/option-chain-v3?type=${type}&symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}`,
+    cookie,
+  );
+  const records = record(record(chain)?.records);
+  const rows = Array.isArray(records?.data) ? records.data : [];
+  if (rows.length === 0) return null;
+  const underlying = num(records?.underlyingValue);
+  return { underlying, asOf: str(records?.timestamp), totals: summarize(rows, underlying) };
 }
 
 export async function optionChainFor(target: ChainTarget): Promise<OptionChain | NotListed | ChainFailure> {
@@ -352,19 +403,33 @@ export async function optionChainFor(target: ChainTarget): Promise<OptionChain |
       return { ok: false, symbol, error: `NSE lists no option expiries for ${symbol}.` };
     }
     const expiry = expiries[0];
-    const chain = await nseGet(
-      `/option-chain-v3?type=${type}&symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(expiry)}`,
-      cookie,
-    );
-    const records = record(record(chain)?.records);
-    const rows = Array.isArray(records?.data) ? records.data : [];
-    if (rows.length === 0) {
+    const loaded = await loadBook(type, symbol, expiry, cookie);
+    if (!loaded) {
       return { ok: false, symbol, error: `NSE returned no open interest for ${symbol} ${expiry}.` };
     }
-    const underlying = num(records?.underlyingValue);
-    const totals = summarize(rows, underlying);
+    const underlying = loaded.underlying;
+    const totals = loaded.totals;
     const pcr = totals.callOi > 0 ? round(totals.putOi / totals.callOi, 2) : null;
     const bias = oiBias(totals.callChange, totals.putChange, pcr);
+    let nextRows: BuyQuote[] | null = null;
+    const nextExpiry = expiries[1] ?? null;
+    const daysLeft = daysToExpiry(expiry);
+    if (daysLeft !== null && daysLeft <= 7 && nextExpiry) {
+      try {
+        const next = await loadBook(type, symbol, nextExpiry, cookie);
+        nextRows = next?.totals.book ?? null;
+      } catch {
+        nextRows = null;
+      }
+    }
+    const optionBuy = suggestOptionBuy({
+      bias: bias.bias,
+      spot: underlying,
+      expiry,
+      nextExpiry,
+      rows: totals.book,
+      nextRows,
+    });
     return {
       ok: true,
       applicable: true,
@@ -372,7 +437,7 @@ export async function optionChainFor(target: ChainTarget): Promise<OptionChain |
       nseSymbol: symbol,
       expiry,
       expiries: expiries.slice(0, 6),
-      asOf: str(records?.timestamp),
+      asOf: loaded.asOf,
       underlying: underlying === null ? null : round(underlying, 2),
       callOi: totals.callOi,
       putOi: totals.putOi,
@@ -386,6 +451,7 @@ export async function optionChainFor(target: ChainTarget): Promise<OptionChain |
       maxPutStrike: totals.maxPutStrike,
       maxPutOi: totals.maxPutOi,
       strikes: totals.strikes,
+      optionBuy,
       source: PAGE,
       note: "Buy means put open interest moved at least 15% further in the supportive direction than call open interest, with a put-call ratio of at least 0.70. Sell is the mirror, and the ratio must be 1.20 or below. Anything closer, or a ratio that disagrees, is Neutral. This is an open-interest read, not a trade recommendation.",
     };

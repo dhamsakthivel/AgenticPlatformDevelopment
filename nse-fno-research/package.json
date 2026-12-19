@@ -9,7 +9,8 @@
     "desk": "node scripts/build-libs.mjs && node desk/server.mjs",
     "build": "node scripts/build-libs.mjs && next build && node scripts/migrate.mjs",
     "start": "next start",
-    "preopen:test": "node --experimental-strip-types bot/lib/preopen-archive.test.ts"
+    "preopen:test": "node --experimental-strip-types bot/lib/preopen-archive.test.ts",
+    "optionbuy:test": "node --experimental-strip-types bot/lib/optionbuy.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

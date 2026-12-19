@@ -241,6 +241,8 @@
     .rules li small { grid-column: 2; color: var(--muted); font-size: 12px; }
     .rules li.pass b { color: var(--up); }
     .rules li.fail b { color: var(--down); }
+    .principles { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+    .principles li { margin: 4px 0; }
     tr.support { background: var(--up-bg); }
     tr.resistance { background: var(--down-bg); }
     tr.atm { background: var(--range-bg); }
@@ -1314,7 +1316,42 @@
           <thead><tr><th>Call OI</th><th>Call change</th><th>Call IV</th><th>Strike</th><th>Put IV</th><th>Put change</th><th>Put OI</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
-        <p class="hint">${escapeHtml(chain.note || "")}</p>`;
+        <p class="hint">${escapeHtml(chain.note || "")}</p>
+        ${optionBuyBlock(chain.optionBuy)}`;
+    }
+    function optionBuyBlock(read) {
+      if (!read) return "";
+      const side = read.side === "call" ? "Call" : read.side === "put" ? "Put" : "No option buy";
+      const tone = read.side === "call" ? "up" : read.side === "put" ? "down" : "range";
+      const rows = (read.nearby || []).map((row) => `
+        <tr class="${row.strike === read.strike ? "atm" : ""}">
+          <td><b>${num(row.strike, 0)}</b></td>
+          <td>${num(row.premium)}</td>
+          <td>${num(row.delta, 3)}</td>
+          <td>${num(row.theta, 3)}</td>
+          <td>${num(row.vega, 3)}</td>
+          <td>${num(row.gamma, 4)}</td>
+          <td>${num(row.openInterest, 0)}</td>
+        </tr>`).join("");
+      const principles = (read.principles || []).map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+      return `
+        <h2>Option buy</h2>
+        <p class="bias ${tone}">${escapeHtml(side)}</p>
+        <p>${escapeHtml(read.reason || "")}</p>
+        <div class="metrics">
+          <div class="metric"><span>Expiry</span><b>${escapeHtml(read.expiry || "—")}</b><span>${num(read.daysToExpiry, 0)} days left</span></div>
+          <div class="metric"><span>Strike</span><b>${read.strike === null || read.strike === undefined ? "—" : num(read.strike, 0)}</b><span>${read.premium === null || read.premium === undefined ? "No premium" : `Premium ${num(read.premium)}`}</span></div>
+          <div class="metric"><span>Delta</span><b>${read.delta === null || read.delta === undefined ? "—" : num(read.delta, 3)}</b><span>Move with the underlying</span></div>
+          <div class="metric"><span>Theta / day</span><b>${read.theta === null || read.theta === undefined ? "—" : num(read.theta, 3)}</b><span>Time cost</span></div>
+          <div class="metric"><span>Vega</span><b>${read.vega === null || read.vega === undefined ? "—" : num(read.vega, 3)}</b><span>Implied volatility</span></div>
+          <div class="metric"><span>Gamma</span><b>${read.gamma === null || read.gamma === undefined ? "—" : num(read.gamma, 4)}</b><span>Delta change</span></div>
+        </div>
+        ${rows ? `<table>
+          <thead><tr><th>Strike</th><th>Premium</th><th>Delta</th><th>Theta</th><th>Vega</th><th>Gamma</th><th>OI</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>` : ""}
+        <ul class="principles">${principles}</ul>
+        <p class="hint">Greeks are estimated from the NSE implied volatility, the underlying, the strike, and the days left. This is a research brief, not an order.</p>`;
     }
     function todayPriceStatus(change) {
       if (typeof change !== "number" || !Number.isFinite(change) || change === 0) {
