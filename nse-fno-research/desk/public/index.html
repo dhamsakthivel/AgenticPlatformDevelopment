@@ -4,126 +4,199 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>NSE F&O desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --paper: #f3efe6;
-      --panel: #fbf9f4;
-      --ink: #1a1814;
-      --muted: #6d655c;
-      --line: #d8d0c3;
-      --up: #1d6b3a;
-      --up-bg: #e6f3ea;
-      --down: #9a3412;
-      --down-bg: #f8ebe4;
-      --range: #5c5346;
-      --range-bg: #efe8dc;
-      --focus: #1a1814;
+      --paper: #0B1120;
+      --panel: #111827;
+      --raised: #1E293B;
+      --ink: #E5E7EB;
+      --muted: #94A3B8;
+      --line: rgba(255, 255, 255, 0.08);
+      --focus: #38BDF8;
+      --gold: #F59E0B;
+      --up: #10B981;
+      --up-bg: rgba(16, 185, 129, 0.12);
+      --down: #F43F5E;
+      --down-bg: rgba(244, 63, 94, 0.12);
+      --range: #F59E0B;
+      --range-bg: rgba(245, 158, 11, 0.12);
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+      --sans: Inter, "Segoe UI", sans-serif;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
     body {
       background: var(--paper);
       color: var(--ink);
-      font-family: "Segoe UI", "Helvetica Neue", sans-serif;
-      font-size: 15px;
+      font-family: var(--sans);
+      font-size: 13px;
       line-height: 1.45;
+      color-scheme: dark;
     }
-    button, input, textarea { font: inherit; color: inherit; }
-    header {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-      align-items: end;
-      padding: 22px 28px 16px;
-      border-bottom: 1px solid var(--ink);
-    }
-    .mast { letter-spacing: 0.14em; font-size: 12px; text-transform: uppercase; margin: 0 0 4px; }
-    h1 { font-family: Palatino, "Palatino Linotype", Georgia, serif; font-weight: 500; font-size: 34px; line-height: 1; margin: 0; }
-    .status { font-size: 13px; color: var(--muted); text-align: right; }
-    .status strong { color: var(--ink); font-weight: 600; }
-    main {
+    button, input, textarea, select { font: inherit; color: inherit; }
+    .command {
+      position: sticky;
+      top: 0;
+      z-index: 20;
       display: grid;
-      grid-template-columns: 300px 1fr;
-      min-height: calc(100vh - 92px);
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      min-height: 52px;
+      padding: 8px 14px;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; flex-direction: column; gap: 1px; min-width: 132px; }
+    .mast { letter-spacing: 0.12em; font-size: 10px; text-transform: uppercase; margin: 0; color: var(--muted); }
+    h1 { font-family: var(--sans); font-weight: 650; font-size: 15px; letter-spacing: -0.03em; line-height: 1.1; margin: 0; }
+    .ticker {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 6px;
+      min-height: 32px;
+    }
+    .ticker-track {
+      display: flex;
+      gap: 18px;
+      width: max-content;
+      padding: 6px 12px;
+      animation: ticker 42s linear infinite;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+    }
+    .ticker:hover .ticker-track { animation-play-state: paused; }
+    .tick { display: inline-flex; gap: 8px; white-space: nowrap; }
+    .tick b { font-weight: 600; color: var(--ink); }
+    .command-tools { display: flex; align-items: center; gap: 8px; }
+    .market-badge, .search-trigger {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 6px;
+      padding: 6px 8px;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .market-badge { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+    .market-badge.live { color: var(--up); background: var(--up-bg); }
+    .market-badge.pre { color: var(--gold); background: var(--range-bg); }
+    .market-badge.closed { color: var(--muted); }
+    .search-trigger { cursor: pointer; color: var(--muted); }
+    .search-trigger kbd { font-family: var(--mono); color: var(--ink); }
+    .status { font-size: 12px; color: var(--muted); margin: 0; }
+    .status strong { color: var(--ink); font-weight: 600; }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+    main.workspace {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr) 280px;
+      min-height: calc(100vh - 104px);
       min-width: 0;
     }
     aside {
       border-right: 1px solid var(--line);
-      padding: 20px;
+      padding: 12px;
       min-width: 0;
+      background: var(--paper);
     }
-    section.board { padding: 20px 28px 40px; min-width: 0; }
-    label { display: block; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+    aside.rail {
+      border-right: 0;
+      border-left: 1px solid var(--line);
+      background: var(--panel);
+    }
+    section.board { padding: 14px 16px 28px; min-width: 0; }
+    label { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; }
     select, input[type="text"], textarea {
       width: 100%;
-      background: var(--panel);
+      background: var(--raised);
       border: 1px solid var(--line);
-      border-radius: 2px;
-      padding: 9px 10px;
+      border-radius: 6px;
+      padding: 8px 10px;
     }
     select:focus, input[type="text"]:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
     textarea { min-height: 96px; resize: vertical; }
     button {
-      background: var(--ink);
-      color: var(--paper);
-      border: 1px solid var(--ink);
-      border-radius: 2px;
-      padding: 9px 12px;
+      background: var(--focus);
+      color: #082f49;
+      border: 1px solid var(--focus);
+      border-radius: 6px;
+      padding: 7px 10px;
       cursor: pointer;
+      font-weight: 600;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
     }
-    button.secondary { background: transparent; color: var(--ink); }
-    button.link { background: transparent; color: var(--ink); border: 0; padding: 0; font-weight: 600; }
+    button.secondary, .nav button {
+      background: transparent;
+      color: var(--ink);
+      border-color: var(--line);
+      font-weight: 500;
+    }
+    .nav button[aria-current="page"] { border-color: var(--focus); color: var(--focus); }
+    button.link { background: transparent; color: var(--focus); border: 0; padding: 0; font-weight: 600; }
     button.link:hover { text-decoration: underline; }
     button:disabled { opacity: 0.55; cursor: wait; }
-    button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 22px; }
-    .chips button { background: transparent; color: var(--ink); padding: 4px 8px; font-size: 13px; }
-    .ask { margin-top: 8px; display: grid; gap: 8px; }
-    .hint { color: var(--muted); font-size: 13px; margin: 0; }
+    button:focus-visible, .search-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+    .chips button { background: var(--raised); color: var(--ink); border-color: var(--line); padding: 4px 8px; font-size: 12px; font-family: var(--mono); font-weight: 500; }
+    .ask { margin-top: 12px; display: grid; gap: 8px; }
+    .hint { color: var(--muted); font-size: 12px; margin: 0; }
     .head {
       display: flex;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
       align-items: start;
       flex-wrap: wrap;
       border-bottom: 1px solid var(--line);
-      padding-bottom: 14px;
+      padding-bottom: 10px;
+      position: sticky;
+      top: 104px;
+      background: var(--paper);
+      z-index: 2;
     }
-    .statuses { display: flex; flex-wrap: wrap; gap: 18px; justify-content: flex-end; }
+    .statuses { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
     .status-card { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-    .status-label {
-      color: var(--muted);
+    .status-label { color: var(--muted); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .name { font-family: var(--sans); font-size: 22px; letter-spacing: -0.03em; margin: 0; font-weight: 650; }
+    .sub { color: var(--muted); margin: 4px 0 0; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12px; }
+    .bias {
       font-size: 11px;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-    }
-    .name { font-family: Palatino, Georgia, serif; font-size: 28px; margin: 0; }
-    .sub { color: var(--muted); margin: 4px 0 0; }
-    .bias {
-      font-size: 13px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      padding: 6px 10px;
+      padding: 4px 8px;
       border: 1px solid var(--line);
+      border-radius: 6px;
     }
     .bias.up { color: var(--up); background: var(--up-bg); }
     .bias.down { color: var(--down); background: var(--down-bg); }
     .bias.range { color: var(--range); background: var(--range-bg); }
-    .price { font-variant-numeric: tabular-nums; font-size: 40px; margin: 16px 0 0; letter-spacing: -0.03em; }
-    .price span { font-size: 16px; margin-left: 8px; }
+    .price { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 32px; margin: 12px 0 0; letter-spacing: -0.03em; }
+    .price span { font-size: 14px; margin-left: 8px; }
+    .price.flash-up { animation: flash-up 150ms ease; }
+    .price.flash-down { animation: flash-down 150ms ease; }
     .up-text { color: var(--up); }
     .down-text { color: var(--down); }
-    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 18px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
     .metrics.three { grid-template-columns: repeat(3, 1fr); }
-    .metric { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; }
-    .metric b { display: block; font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 600; }
-    .metric span { color: var(--muted); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
-    .metric small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-    .track-wrap { margin-top: 18px; }
-    .track { position: relative; height: 8px; background: #e4ddd1; margin: 28px 8px 8px; }
+    .metric { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .metric b { display: block; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 16px; font-weight: 600; }
+    .metric span { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .metric small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .track-wrap { margin-top: 14px; }
+    .track { position: relative; height: 8px; background: var(--raised); margin: 28px 8px 8px; border-radius: 99px; }
     .mark { position: absolute; top: -5px; width: 2px; height: 18px; background: var(--ink); }
-    .mark.sma { background: #8a8175; height: 14px; top: -3px; }
+    .mark.sma { background: var(--muted); height: 14px; top: -3px; }
     .dot {
       position: absolute;
       top: -6px;
@@ -131,27 +204,40 @@
       height: 14px;
       margin-left: -7px;
       border-radius: 50%;
-      background: var(--ink);
+      background: var(--focus);
       border: 2px solid var(--paper);
     }
-    .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-    .banner { margin-top: 14px; padding: 8px 10px; background: var(--range-bg); border: 1px solid var(--line); }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
-    .table-wrap { overflow-x: auto; max-width: 100%; }
-    .table-wrap table { min-width: 760px; }
-    th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); }
-    th:first-child, td:first-child { text-align: left; }
-    th { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-    h2 { font-family: Palatino, Georgia, serif; font-weight: 500; font-size: 22px; margin: 28px 0 8px; }
-    .note { background: var(--panel); border: 1px solid var(--line); padding: 14px 16px; min-height: 72px; }
-    .note h3 { font-size: 16px; margin: 12px 0 4px; }
+    .scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .banner { margin-top: 12px; padding: 8px 10px; background: var(--range-bg); border: 1px solid var(--line); border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .table-wrap { overflow: auto; max-width: 100%; max-height: 70vh; }
+    .table-wrap table { width: max-content; min-width: 100%; }
+    th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: top; }
+    td .hint { white-space: normal; min-width: 160px; max-width: 280px; }
+    th:first-child, td:first-child, td:has(> button.link) { text-align: left; }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--paper);
+      font-family: var(--sans);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
+    h2 { font-family: var(--sans); font-weight: 650; font-size: 16px; letter-spacing: -0.02em; margin: 18px 0 8px; }
+    .note { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 72px; }
+    .note h3 { font-size: 14px; margin: 12px 0 4px; }
     .note p { margin: 0 0 8px; }
     .error { color: var(--down); }
-    .gap { color: var(--muted); font-size: 13px; margin-top: 18px; }
+    .gap { color: var(--muted); font-size: 12px; margin-top: 14px; }
     .rules { list-style: none; padding: 0; margin: 8px 0 0; }
     .rules li { display: grid; grid-template-columns: 64px 1fr; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-    .rules b { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
-    .rules li small { grid-column: 2; color: var(--muted); font-size: 13px; }
+    .rules b { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .rules li small { grid-column: 2; color: var(--muted); font-size: 12px; }
     .rules li.pass b { color: var(--up); }
     .rules li.fail b { color: var(--down); }
     tr.support { background: var(--up-bg); }
@@ -159,34 +245,67 @@
     tr.atm { background: var(--range-bg); }
     .news-list { list-style: none; padding: 0; margin: 8px 0 0; }
     .news-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
-    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
-    .chart-card { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; min-width: 0; }
-    .chart-card h3 { font-family: Palatino, Georgia, serif; font-weight: 500; font-size: 16px; margin: 0 0 6px; }
-    .chart-card svg { width: 100%; height: auto; display: block; }
+    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .chart-card, .sector-map { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+    .chart-card h3 { font-family: var(--sans); font-weight: 650; font-size: 14px; margin: 0 0 6px; }
+    .chart-card svg, .sector-map svg { width: 100%; height: auto; display: block; }
     .chart-card p, .sector-map p { margin: 6px 0 0; }
-    .sector-map { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 12px; margin-top: 12px; }
-    .sector-map svg { width: 100%; height: auto; display: block; }
-    .news-list a { color: var(--ink); }
+    .sector-map { margin-top: 12px; }
+    .news-list a { color: var(--focus); }
     .news-list span { display: block; color: var(--muted); font-size: 12px; }
+    .skeleton { display: grid; gap: 8px; margin: 8px 0 12px; }
+    .skeleton i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--panel), var(--raised), var(--panel)); background-size: 200% 100%; animation: shine 1.2s linear infinite; }
+    .skeleton i:nth-child(2) { width: 82%; }
+    .skeleton i:nth-child(3) { width: 64%; }
+    .empty { border: 1px dashed var(--line); border-radius: 8px; padding: 16px; color: var(--muted); }
+    @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+    @keyframes shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+    @keyframes flash-up { from { background: var(--up-bg); } to { background: transparent; } }
+    @keyframes flash-down { from { background: var(--down-bg); } to { background: transparent; } }
+    @media (max-width: 1100px) {
+      main.workspace { grid-template-columns: 220px minmax(0, 1fr); }
+      aside.rail { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+    }
     @media (max-width: 860px) {
-      main { grid-template-columns: 1fr; }
+      .command { grid-template-columns: 1fr; }
+      main.workspace { grid-template-columns: 1fr; }
       aside { border-right: 0; border-bottom: 1px solid var(--line); }
       .metrics, .metrics.three, .chart-grid { grid-template-columns: 1fr; }
-      header { padding: 16px; }
-      section.board { padding: 16px; }
-      .price { font-size: 32px; }
+      section.board { padding: 12px; }
+      .price { font-size: 28px; }
+      .head { top: 0; position: static; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ticker-track, .skeleton i, .price.flash-up, .price.flash-down { animation: none; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <p class="mast">National Stock Exchange · futures and options</p>
+  <header class="command">
+    <div class="brand">
+      <p class="mast">NSE F&amp;O</p>
       <h1>Research desk</h1>
     </div>
-    <p class="status" id="status">Checking the agent…</p>
+    <div class="ticker" aria-label="Market strip">
+      <div class="ticker-track" id="ticker"><span class="tick">Loading the market strip…</span></div>
+    </div>
+    <div class="command-tools">
+      <button type="button" class="search-trigger" id="search-trigger">Search <kbd>⌘K</kbd></button>
+      <span class="market-badge closed" id="market-status">Market</span>
+    </div>
   </header>
-  <main>
+  <nav class="nav" aria-label="Desk boards">
+    <button type="button" class="secondary" id="gate">Research gate</button>
+    <button type="button" class="secondary" id="home">F&amp;O scan</button>
+    <button type="button" class="secondary" id="morning">Morning</button>
+    <button type="button" class="secondary" id="direction">Direction</button>
+    <button type="button" class="secondary" id="premarket">Premarket</button>
+    <button type="button" class="secondary" id="range">52-week</button>
+    <button type="button" class="secondary" id="patterns">Patterns</button>
+    <button type="button" class="secondary" id="sectors">Sectors</button>
+    <button type="button" class="secondary" id="growth">Growth</button>
+  </nav>
+  <main class="workspace">
     <aside>
       <form id="symbol-form">
         <label for="symbol">Underlying</label>
@@ -195,21 +314,18 @@
           <button type="submit">Load</button>
         </div>
       </form>
-      <div class="row" style="margin-top: 10px;">
-        <button type="button" class="secondary" id="gate">Research gate</button>
-        <button type="button" class="secondary" id="home">F&amp;O scan</button>
-        <button type="button" class="secondary" id="morning">Morning</button>
-        <button type="button" class="secondary" id="direction">Direction</button>
-        <button type="button" class="secondary" id="premarket">Premarket</button>
-        <button type="button" class="secondary" id="range">52-week</button>
-        <button type="button" class="secondary" id="patterns">Patterns</button>
-        <button type="button" class="secondary" id="sectors">Sectors</button>
-        <button type="button" class="secondary" id="growth">Growth</button>
-      </div>
+      <p class="hint" style="margin-top: 12px;">Watchlist</p>
       <div class="chips" id="chips"></div>
+    </aside>
+    <section class="board" id="board" aria-live="polite">
+      <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p class="hint">Loading the research gate…</p>
+    </section>
+    <aside class="rail">
+      <p class="status" id="status">Checking the agent…</p>
       <form id="ask-form" class="ask">
         <label for="question">Ask the agent</label>
-        <textarea id="question" placeholder="Write an NSE F&O research note. Cover published results, technicals, and the trend."></textarea>
+        <textarea id="question" placeholder="Write an NSE F&amp;O research note. Cover published results, technicals, and the trend."></textarea>
         <div class="row">
           <button type="submit" id="ask">Write the note</button>
           <button type="button" class="secondary" id="clear">New chat</button>
@@ -217,9 +333,6 @@
         <p class="hint">The board uses the agent tools and does not need a model sign-in. The written note does.</p>
       </form>
     </aside>
-    <section class="board" id="board" aria-live="polite">
-      <p class="hint">Loading the research gate…</p>
-    </section>
   </main>
   <script>
     const chips = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "INDIAVIX", "RELIANCE", "HDFCBANK", "TCS", "INFY"];
@@ -1704,6 +1817,121 @@
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
     document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
+
+    const navButtons = [...document.querySelectorAll(".nav button")];
+    function markNav(id) {
+      navButtons.forEach((button) => {
+        if (button.id === id) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      });
+    }
+    navButtons.forEach((button) => button.addEventListener("click", () => markNav(button.id)));
+    markNav("gate");
+
+    function istParts(now = new Date()) {
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+      const read = (type) => parts.find((part) => part.type === type)?.value || "";
+      return { weekday: read("weekday"), minutes: Number(read("hour")) * 60 + Number(read("minute")) };
+    }
+    function paintMarketStatus() {
+      const badge = document.querySelector("#market-status");
+      const { weekday, minutes } = istParts();
+      const weekend = weekday === "Sat" || weekday === "Sun";
+      badge.classList.remove("live", "pre", "closed");
+      if (weekend || minutes < 9 * 60) {
+        badge.textContent = "Closed";
+        badge.classList.add("closed");
+      } else if (minutes >= 15 * 60 + 30) {
+        badge.textContent = "After hours";
+        badge.classList.add("closed");
+      } else if (minutes < 9 * 60 + 15) {
+        badge.textContent = "Pre-market";
+        badge.classList.add("pre");
+      } else {
+        badge.textContent = "Live";
+        badge.classList.add("live");
+      }
+    }
+    paintMarketStatus();
+    setInterval(paintMarketStatus, 30000);
+
+    function focusSearch() {
+      symbolInput.focus();
+      symbolInput.select();
+    }
+    document.querySelector("#search-trigger").addEventListener("click", focusSearch);
+    document.addEventListener("keydown", (event) => {
+      const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key === "k") {
+        event.preventDefault();
+        focusSearch();
+      } else if (key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName || "")) {
+        event.preventDefault();
+        focusSearch();
+      }
+    });
+
+    function tickerItem(item) {
+      const change = item.changePercent;
+      const tone = change > 0 ? "up-text" : change < 0 ? "down-text" : "";
+      const level = item.level == null ? "" : `<span>${num(item.level)}</span>`;
+      return `<span class="tick"><b>${escapeHtml(item.label)}</b>${level}<span class="${tone}">${signed(change)}%</span></span>`;
+    }
+    fetch("/api/morning").then((response) => response.json()).then((report) => {
+      const rows = report.globals || [];
+      const track = document.querySelector("#ticker");
+      if (!rows.length) {
+        track.innerHTML = `<span class="tick">Market strip unavailable</span>`;
+        return;
+      }
+      const html = rows.map(tickerItem).join("");
+      track.innerHTML = html + html;
+    }).catch(() => {
+      document.querySelector("#ticker").innerHTML = `<span class="tick">Market strip unavailable</span>`;
+    });
+
+    function cellValue(cell) {
+      const text = (cell?.innerText || "").trim().replace(/,/g, "");
+      const numeric = Number(text.replace(/%$/, ""));
+      return Number.isFinite(numeric) && text !== "" && text !== "—" ? numeric : text.toUpperCase();
+    }
+    board.addEventListener("click", (event) => {
+      const th = event.target.closest("th");
+      if (!th) return;
+      const table = th.closest("table");
+      const body = table?.tBodies[0];
+      if (!body) return;
+      const index = [...th.parentNode.children].indexOf(th);
+      const next = th.dataset.sort === "asc" ? "desc" : "asc";
+      [...table.querySelectorAll("th")].forEach((header) => { delete header.dataset.sort; });
+      th.dataset.sort = next;
+      const rows = [...body.rows];
+      rows.sort((left, right) => {
+        const a = cellValue(left.cells[index]);
+        const b = cellValue(right.cells[index]);
+        if (a === b) return 0;
+        const order = a > b ? 1 : -1;
+        return next === "asc" ? order : -order;
+      });
+      rows.forEach((row) => body.appendChild(row));
+    });
+
+    const boardWatch = new MutationObserver(() => {
+      const hint = board.querySelector(":scope > .hint");
+      const loading = Boolean(hint && /^(Loading|Building|Reading|Ranking)\b/i.test(hint.textContent || "") && !board.querySelector("table, .head"));
+      const skeleton = board.querySelector(":scope > .skeleton");
+      if (loading && !skeleton) {
+        board.insertAdjacentHTML("afterbegin", `<div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>`);
+      } else if (!loading && skeleton && board.children.length > 1) {
+        skeleton.remove();
+      }
+      const price = board.querySelector(".price");
+      if (price && !price.dataset.flashed) {
+        price.dataset.flashed = "1";
+        price.classList.add(price.querySelector(".down-text") ? "flash-down" : "flash-up");
+      }
+    });
+    boardWatch.observe(board, { childList: true, subtree: true });
     loadGate(false);
   </script>
 </body>
