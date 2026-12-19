@@ -1,0 +1,15 @@
+---
+description: Put finished desk changes on the default branch, merge them, and publish the app.
+alwaysApply: true
+---
+
+# Default branch, merge, and publish
+
+When a requested change to the NSE F&O research desk is finished:
+
+1. Commit the change.
+2. Push it to the default branch, `main`.
+3. If the work is on another branch, merge that branch into `main`.
+4. Publish `billionaire-hq-research-gate` from `main`.
+
+Do this without waiting for a separate merge or publish request. Keep the app private.
