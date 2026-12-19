@@ -152,6 +152,11 @@ export async function handleDesk(request, agent) {
     if (request.method === "GET" && url.pathname === "/api/health") {
       return json(200, { ok: true });
     }
+    if (request.method === "GET" && url.pathname === "/api/reversal") {
+      const reversal = await loadModule("bot/lib/reversal.ts");
+      const report = await reversal.reversalReport();
+      return json(200, report);
+    }
     if (request.method === "GET" && url.pathname === "/api/scan") {
       const chain = await loadModule("bot/lib/optionchain.ts");
       const scan = await chain.oiPatternScan(url.searchParams.get("fresh") === "1" && freshDue("scan"));

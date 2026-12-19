@@ -273,6 +273,14 @@
     .volume-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-top: 8px; }
     .jumps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
     .jumps a { color: var(--focus); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; text-decoration: none; font-size: 12px; }
+    .alarm-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+    .alarm-card { min-width: 180px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+    .alarm-card b { display: block; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .alarm-card span { color: var(--muted); font-size: 11px; }
+    .alarm-card.up { border-color: var(--up); }
+    .alarm-card.down { border-color: var(--down); }
+    .alarm-banner { display: none; margin: 0; padding: 8px 16px; background: var(--range-bg); border-bottom: 1px solid var(--line); }
+    .alarm-banner.show { display: block; }
     .board-section { scroll-margin-top: 168px; }
     tr.candle-detail td { text-align: left; white-space: normal; color: var(--muted); font-family: var(--sans); font-size: 12px; padding-top: 0; }
     tr.candle-detail .hint { max-width: none; }
@@ -324,8 +332,13 @@
     <button type="button" class="secondary" id="patterns">Patterns</button>
     <button type="button" class="secondary" id="sectors">Sectors</button>
     <button type="button" class="secondary" id="growth">Growth</button>
-  </nav>
-  <main class="workspace">
+    </nav>
+    <p class="alarm-banner" id="alarm-banner" role="status"></p>
+    <div class="alarm-strip" id="alarm-strip">
+      <button type="button" class="secondary" id="alarm-enable">Enable reversal alarm</button>
+      <span class="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
+    </div>
+    <main class="workspace">
     <aside>
       <form id="symbol-form">
         <label for="symbol">Underlying</label>
@@ -355,7 +368,7 @@
     </aside>
   </main>
   <script>
-    const chips = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "INDIAVIX", "RELIANCE", "HDFCBANK", "TCS", "INFY"];
+    const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAVIX", "RELIANCE", "HDFCBANK", "TCS", "INFY"];
     const chipBox = document.querySelector("#chips");
     const board = document.querySelector("#board");
     const statusEl = document.querySelector("#status");
@@ -2047,6 +2060,80 @@
       }
     });
     boardWatch.observe(board, { childList: true, subtree: true });
+    const alarmSeen = new Set();
+    let alarmArmed = false;
+    let alarmPrimed = false;
+    function alarmKey(row) {
+      return `${row.sessionDate || ""}:${row.symbol}:${row.side}`;
+    }
+    function playAlarm() {
+      const context = new AudioContext();
+      const beep = (frequency, start) => {
+        const osc = context.createOscillator();
+        const gain = context.createGain();
+        osc.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, context.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + start + 0.28);
+        osc.connect(gain);
+        gain.connect(context.destination);
+        osc.start(context.currentTime + start);
+        osc.stop(context.currentTime + start + 0.3);
+      };
+      beep(880, 0);
+      beep(1174, 0.32);
+    }
+    function paintReversal(report) {
+      const strip = document.querySelector("#alarm-strip");
+      strip.querySelectorAll(".alarm-card").forEach((card) => card.remove());
+      const fresh = [];
+      for (const row of report.indexes || []) {
+        const card = document.createElement("div");
+        card.className = `alarm-card ${row.side === "up" || row.side === "down" ? row.side : ""}`;
+        const state = row.side === "up" ? "Up reversal" : row.side === "down" ? "Down reversal" : "No reversal";
+        card.innerHTML = `<span>${escapeHtml(row.name)}</span><b>${escapeHtml(state)} · ${num(row.price)}</b><span>${escapeHtml(row.expiryNote || "")}</span>`;
+        strip.appendChild(card);
+        if (row.side === "up" || row.side === "down") {
+          const key = alarmKey(row);
+          if (alarmPrimed && !alarmSeen.has(key)) fresh.push(row);
+          alarmSeen.add(key);
+        }
+      }
+      alarmPrimed = true;
+      const status = document.querySelector("#alarm-status");
+      status.textContent = report.asOf ? `As of ${report.asOf}. ${report.note || ""}` : (report.note || "");
+      if (!alarmArmed || fresh.length === 0) return;
+      const text = fresh.map((row) => `${row.name} ${row.side === "up" ? "up" : "down"} reversal. ${row.expiryNote}`).join(" ");
+      const banner = document.querySelector("#alarm-banner");
+      banner.textContent = text;
+      banner.classList.add("show");
+      playAlarm();
+      if (Notification.permission === "granted") new Notification("Index reversal", { body: text });
+    }
+    async function loadReversal() {
+      try {
+        const response = await fetch("/api/reversal", { signal: AbortSignal.timeout(20000) });
+        const report = await response.json();
+        if (report?.ok) paintReversal(report);
+      } catch {
+        document.querySelector("#alarm-status").textContent = "The reversal read did not load.";
+      }
+    }
+    document.querySelector("#alarm-enable").addEventListener("click", async () => {
+      alarmArmed = true;
+      document.querySelector("#alarm-enable").textContent = "Reversal alarm on";
+      playAlarm();
+      if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+      const active = [...document.querySelectorAll(".alarm-card.up, .alarm-card.down")].map((card) => card.innerText.replace(/\s+/g, " ").trim());
+      if (active.length > 0) {
+        const banner = document.querySelector("#alarm-banner");
+        banner.textContent = active.join(" · ");
+        banner.classList.add("show");
+      }
+      loadReversal();
+    });
+    loadReversal();
+    setInterval(loadReversal, 60000);
     loadGate(false);
   </script>
 </body>

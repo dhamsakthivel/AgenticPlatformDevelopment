@@ -11,6 +11,7 @@ import * as patterns from "./generated/bot_lib_patterns.mjs";
 import * as preopenArchive from "./generated/bot_lib_preopen-archive.mjs";
 import * as preopen from "./generated/bot_lib_preopen.mjs";
 import * as range from "./generated/bot_lib_range.mjs";
+import * as reversal from "./generated/bot_lib_reversal.mjs";
 import * as sectors from "./generated/bot_lib_sectors.mjs";
 import * as stage2 from "./generated/bot_lib_stage2.mjs";
 import * as volume from "./generated/bot_lib_volume.mjs";
@@ -26,6 +27,7 @@ const built = {
   "bot/lib/preopen-archive.ts": preopenArchive,
   "bot/lib/preopen.ts": preopen,
   "bot/lib/range.ts": range,
+  "bot/lib/reversal.ts": reversal,
   "bot/lib/sectors.ts": sectors,
   "bot/lib/stage2.ts": stage2,
   "bot/lib/volume.ts": volume,

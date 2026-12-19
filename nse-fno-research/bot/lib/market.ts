@@ -38,6 +38,8 @@ const INDEXES: Record<string, IndexRef> = {
   "FIN NIFTY": { yahoo: "NIFTY_FIN_SERVICE.NS", label: "Nifty Financial Services" },
   MIDCPNIFTY: { yahoo: "NIFTY_MID_SELECT.NS", label: "Nifty Midcap Select" },
   "MIDCAP NIFTY": { yahoo: "NIFTY_MID_SELECT.NS", label: "Nifty Midcap Select" },
+  SENSEX: { yahoo: "^BSESN", label: "Sensex" },
+  "BSE SENSEX": { yahoo: "^BSESN", label: "Sensex" },
   INDIAVIX: { yahoo: "^INDIAVIX", label: "India VIX" },
   "INDIA VIX": { yahoo: "^INDIAVIX", label: "India VIX" },
 };
