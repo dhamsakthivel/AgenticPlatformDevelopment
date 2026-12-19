@@ -8,6 +8,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(here, "public");
 
 const runs = new Map();
+const freshAt = new Map();
+
+function freshDue(key) {
+  const last = freshAt.get(key) || 0;
+  if (Date.now() - last < 30_000) return false;
+  freshAt.set(key, Date.now());
+  return true;
+}
 
 function json(status, body) {
   return Response.json(body, {
@@ -118,7 +126,7 @@ async function runDirection() {
 
 async function cachedBoard(request, key, ruleKey, modulePath, run, stale) {
   const url = new URL(request.url);
-  if (url.searchParams.get("fresh") === "1") {
+  if (url.searchParams.get("fresh") === "1" && freshDue(key)) {
     const report = await run();
     return json(report.ok === false ? 502 : 200, report);
   }
@@ -146,13 +154,13 @@ export async function handleDesk(request, agent) {
     }
     if (request.method === "GET" && url.pathname === "/api/scan") {
       const chain = await loadModule("bot/lib/optionchain.ts");
-      const scan = await chain.oiPatternScan(url.searchParams.get("fresh") === "1");
+      const scan = await chain.oiPatternScan(url.searchParams.get("fresh") === "1" && freshDue("scan"));
       return json(scan.ok === false ? 502 : 200, scan);
     }
     if (request.method === "GET" && url.pathname === "/api/morning") {
       const morning = await loadModule("bot/lib/morning.ts");
       const nextRunLabel = morning.morningLabel(morning.nextMorningAt(new Date()));
-      if (url.searchParams.get("fresh") === "1") {
+      if (url.searchParams.get("fresh") === "1" && freshDue("morning")) {
         const report = await runMorning();
         return json(report.ok === false ? 502 : 200, { ...report, nextRunLabel });
       }
@@ -191,7 +199,7 @@ export async function handleDesk(request, agent) {
         }
         return json(200, { ...preopen.attachSectors(savedDay), archive, nextRunLabel, archived: true });
       }
-      if (url.searchParams.get("fresh") === "1") {
+      if (url.searchParams.get("fresh") === "1" && freshDue("preopen")) {
         const scan = await runPremarket();
         return json(scan.ok === false ? 502 : 200, { ...scan, archive: await listArchive(), nextRunLabel });
       }
