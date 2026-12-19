@@ -1,89 +1,22 @@
 // Local research desk. It serves the page and proxies to this agent.
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "typescript";
+import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { handleDesk } from "./handler.mjs";
+import { startDeskJobs } from "./jobs.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectDir = path.resolve(here, "..");
-const publicDir = path.join(here, "public");
-const deskPort = Number(process.env.DESK_PORT || 4173);
+const deskPort = Number(process.env.PORT || process.env.DESK_PORT || 4173);
+const deskHost = process.env.PORT ? "0.0.0.0" : "127.0.0.1";
 const agentPort = Number(process.env.AGENT_PORT || 3921);
 const agentUrl = (process.env.AGENT_URL || `http://127.0.0.1:${agentPort}`).replace(/\/$/, "");
 
 let agentChild = null;
 let agentLog = "";
-const modules = new Map();
-
-function moduleFile(rel) {
-  return path.join(here, ".cache", rel.replace(/[\\/]/g, "_").replace(/\.ts$/, ".mjs"));
-}
-
-async function loadModule(rel) {
-  const cached = modules.get(rel);
-  if (cached) return cached;
-  const sourcePath = path.join(projectDir, rel);
-  const source = readFileSync(sourcePath, "utf8");
-  let js = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-    fileName: sourcePath,
-  }).outputText;
-  const specs = [...js.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map((match) => match[1]);
-  for (const spec of specs) {
-    const depRel = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
-    const dep = depRel.endsWith(".ts") ? depRel : `${depRel.replace(/\.js$/, "")}.ts`;
-    await loadModule(dep);
-    const href = pathToFileURL(moduleFile(dep)).href;
-    js = js.replaceAll(`"${spec}"`, JSON.stringify(href)).replaceAll(`'${spec}'`, JSON.stringify(href));
-  }
-  const file = moduleFile(rel);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, js);
-  const loaded = await import(pathToFileURL(file).href);
-  modules.set(rel, loaded);
-  return loaded;
-}
-
-function sendJson(res, status, body) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(payload),
-  });
-  res.end(payload);
-}
-
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    req.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > 32_000) {
-        reject(Object.assign(new Error("Body is too large."), { status: 413 }));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8");
-      if (!raw) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(Object.assign(new Error("Send a JSON object."), { status: 400 }));
-      }
-    });
-    req.on("error", reject);
-  });
-}
 
 async function agentReachable() {
   try {
@@ -94,6 +27,18 @@ async function agentReachable() {
   }
 }
 
+async function waitForAgent() {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (!agentChild && agentLog) {
+      throw new Error(`The agent did not start. ${agentLog.trim()}`);
+    }
+    if (await agentReachable()) return;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error(`The agent did not open its HTTP port in time. ${agentLog.trim()}`.trim());
+}
+
 async function ensureAgent() {
   if (await agentReachable()) return;
   if (process.env.AGENT_URL) {
@@ -102,9 +47,7 @@ async function ensureAgent() {
   if (agentChild) return waitForAgent();
   const cli = path.join(projectDir, "node_modules", "@grok/agent-sdk", "dist", "bin", "agent-serve.js");
   const command = existsSync(cli) ? process.execPath : "npx";
-  const args = existsSync(cli)
-    ? [cli]
-    : ["--yes", "@grok/agent-sdk@0.6.0"];
+  const args = existsSync(cli) ? [cli] : ["--yes", "@grok/agent-sdk@0.6.0"];
   args.push(
     "serve",
     "--dir",
@@ -148,627 +91,6 @@ async function ensureAgent() {
   throw new Error(`The agent did not open its HTTP port in time. ${agentLog.trim()}`.trim());
 }
 
-async function waitForAgent() {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (!agentChild && agentLog) {
-      throw new Error(`The agent did not start. ${agentLog.trim()}`);
-    }
-    if (await agentReachable()) return;
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  }
-  throw new Error(`The agent did not open its HTTP port in time. ${agentLog.trim()}`.trim());
-}
-
-async function proxyStream(req, res, sessionId, startIndex) {
-  const upstream = await fetch(
-    `${agentUrl}/v1/session/${encodeURIComponent(sessionId)}/stream?startIndex=${startIndex}`,
-    { headers: { accept: "application/x-ndjson" } },
-  );
-  res.writeHead(upstream.status, {
-    "content-type": "application/x-ndjson; charset=utf-8",
-    "cache-control": "no-cache",
-  });
-  if (!upstream.body) {
-    res.end();
-    return;
-  }
-  const reader = upstream.body.getReader();
-  req.on("close", () => {
-    reader.cancel().catch(() => {});
-  });
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!res.write(Buffer.from(value))) {
-      await new Promise((resolve) => res.once("drain", resolve));
-    }
-  }
-  res.end();
-}
-
-const server = createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url || "/", "http://127.0.0.1");
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      createReadStream(path.join(publicDir, "index.html")).pipe(res);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/health") {
-      sendJson(res, 200, { ok: true });
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/scan") {
-      const chain = await loadModule("bot/lib/optionchain.ts");
-      const scan = await chain.oiPatternScan(url.searchParams.get("fresh") === "1");
-      sendJson(res, scan.ok === false ? 502 : 200, scan);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/morning") {
-      const morning = await loadModule("bot/lib/morning.ts");
-      const nextRunLabel = morning.morningLabel(morning.nextMorningAt(new Date()));
-      if (url.searchParams.get("fresh") === "1") {
-        const report = await runMorning();
-        sendJson(res, report.ok === false ? 502 : 200, { ...report, nextRunLabel });
-        return;
-      }
-      const saved = readMorning();
-      if (saved && saved.ruleVersion !== morning.MORNING_RULE) {
-        const report = await runMorning();
-        sendJson(res, report.ok === false ? 502 : 200, { ...report, nextRunLabel });
-        return;
-      }
-      if (!saved) {
-        sendJson(res, 200, {
-          ok: true,
-          ready: false,
-          nextRunLabel,
-          note: "The morning brief runs at 08:45 IST on weekdays, before the pre-open. It stays on this desk after that.",
-        });
-        return;
-      }
-      sendJson(res, 200, { ...saved, nextRunLabel });
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/direction") {
-      if (url.searchParams.get("fresh") === "1") {
-        const report = await runDirection();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      const saved = readDirection();
-      const direction = await loadModule("bot/lib/direction.ts");
-      if (!saved || saved.ruleVersion !== direction.DIRECTION_RULE || saved.sessions?.at(-1) !== direction.expectedSession(new Date())) {
-        const report = await runDirection();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      sendJson(res, 200, saved);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/patterns") {
-      if (url.searchParams.get("fresh") === "1") {
-        const report = await runPatterns();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      const saved = readPatterns();
-      const patterns = await loadModule("bot/lib/patterns.ts");
-      if (!saved || saved.ruleVersion !== patterns.PATTERN_RULE || rangeStale(saved)) {
-        const report = await runPatterns();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      sendJson(res, 200, saved);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/growth") {
-      if (url.searchParams.get("fresh") === "1") {
-        const report = await runGrowth();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      const saved = readGrowth();
-      const growth = await loadModule("bot/lib/growth.ts");
-      if (!saved || saved.ruleVersion !== growth.GROWTH_RULE || rangeStale(saved)) {
-        const report = await runGrowth();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      sendJson(res, 200, saved);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/sectors") {
-      if (url.searchParams.get("fresh") === "1") {
-        const report = await runSectors();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      const saved = readSectors();
-      const sectors = await loadModule("bot/lib/sectors.ts");
-      if (!saved || saved.ruleVersion !== sectors.SECTOR_RULE || rangeStale(saved)) {
-        const report = await runSectors();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      sendJson(res, 200, saved);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/range") {
-      if (url.searchParams.get("fresh") === "1") {
-        const report = await runRange();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      const saved = readRange();
-      const range = await loadModule("bot/lib/range.ts");
-      if (!saved || saved.ruleVersion !== range.RANGE_RULE || rangeStale(saved)) {
-        const report = await runRange();
-        sendJson(res, report.ok === false ? 502 : 200, report);
-        return;
-      }
-      sendJson(res, 200, saved);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/preopen") {
-      const preopen = await loadModule("bot/lib/preopen.ts");
-      const nextRunLabel = preopen.premarketLabel(preopen.nextPremarketAt(new Date()));
-      const archiveStore = await archiveLib();
-      const archive = archiveStore.listArchive(premarketArchiveDir);
-      const wanted = url.searchParams.get("date");
-      if (wanted) {
-        const savedDay = archiveStore.readArchive(premarketArchiveDir, wanted);
-        if (!savedDay) {
-          sendJson(res, 404, { ok: false, error: `No premarket scan is archived for ${wanted}.`, archive, nextRunLabel });
-          return;
-        }
-        sendJson(res, 200, { ...preopen.attachSectors(savedDay), archive, nextRunLabel, archived: true });
-        return;
-      }
-      if (url.searchParams.get("fresh") === "1") {
-        const scan = await runPremarket();
-        const archiveStore = await archiveLib();
-        sendJson(res, scan.ok === false ? 502 : 200, { ...scan, archive: archiveStore.listArchive(premarketArchiveDir), nextRunLabel });
-        return;
-      }
-      const saved = readPremarket();
-      if (saved?.buys && saved?.sells) {
-        sendJson(res, 200, { ...preopen.attachSectors(saved), archive, nextRunLabel });
-        return;
-      }
-      if (!saved) {
-        sendJson(res, 200, {
-          ok: true,
-          ready: false,
-          nextRunLabel,
-          archive,
-          note: "The premarket scan runs at 09:10 IST on weekdays. Each session's Buy and Sell lists are saved on this desk.",
-        });
-        return;
-      }
-      sendJson(res, 200, { ...saved, archive, nextRunLabel });
-      return;
-    }
-    if (req.method === "POST" && url.pathname === "/api/research") {
-      const body = await readBody(req);
-      const symbol = typeof body.symbol === "string" ? body.symbol.trim() : "";
-      if (!symbol) {
-        sendJson(res, 400, { ok: false, error: "Enter a symbol." });
-        return;
-      }
-      const market = await loadModule("bot/lib/market.ts");
-      const moneycontrol = await loadModule("bot/lib/moneycontrol.ts");
-      const stage = await loadModule("bot/lib/stage2.ts");
-      const chain = await loadModule("bot/lib/optionchain.ts");
-      const volume = await loadModule("bot/lib/volume.ts");
-      const resolved = market.resolveSymbol(symbol);
-      const briefPromise = "ok" in resolved
-        ? Promise.resolve(resolved)
-        : resolved.kind === "index"
-          ? Promise.resolve({
-              ok: true,
-              applicable: false,
-              symbol: resolved.input,
-              reason: "An index does not have company news, bulk deals, or large deals. Ask for an NSE stock symbol.",
-            })
-          : moneycontrol.companyBrief(resolved.input);
-      const screenPromise = "ok" in resolved
-        ? Promise.resolve(resolved)
-        : stage.stageScreenFor(resolved);
-      const chainPromise = "ok" in resolved
-        ? Promise.resolve(resolved)
-        : chain.optionChainFor(resolved);
-      const volumePromise = volume.volumeDecision(symbol);
-      const [technicals, results, brief, screen, optionChain, volumeReport] = await Promise.all([
-        market.marketTechnicals(symbol),
-        market.publishedResults(symbol),
-        briefPromise,
-        screenPromise,
-        chainPromise,
-        volumePromise,
-      ]);
-      sendJson(res, 200, {
-        ok: true,
-        market: { result: technicals },
-        results: { result: results },
-        brief,
-        screen,
-        optionChain,
-        volume: volumeReport,
-      });
-      return;
-    }
-    if (req.method === "POST" && url.pathname === "/api/session") {
-      await ensureAgent();
-      const body = await readBody(req);
-      const message = typeof body.message === "string" ? body.message.trim() : "";
-      if (!message) {
-        sendJson(res, 400, { ok: false, error: "Enter a question." });
-        return;
-      }
-      const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
-      const target = sessionId
-        ? `${agentUrl}/v1/session/${encodeURIComponent(sessionId)}`
-        : `${agentUrl}/v1/session`;
-      const payload = { message };
-      if (typeof body.continuationToken === "string" && body.continuationToken) {
-        payload.continuationToken = body.continuationToken;
-      }
-      const response = await fetch(target, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(120_000),
-      });
-      const text = await response.text();
-      res.writeHead(response.status, {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-      });
-      res.end(text);
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/stream") {
-      await ensureAgent();
-      const sessionId = url.searchParams.get("sessionId") || "";
-      const startIndex = url.searchParams.get("startIndex") || "0";
-      if (!/^ses_[A-Za-z0-9_-]+$/.test(sessionId)) {
-        sendJson(res, 400, { ok: false, error: "Missing session." });
-        return;
-      }
-      if (!/^\d+$/.test(startIndex)) {
-        sendJson(res, 400, { ok: false, error: "Bad start index." });
-        return;
-      }
-      await proxyStream(req, res, sessionId, startIndex);
-      return;
-    }
-    sendJson(res, 404, { ok: false, error: "Not found." });
-  } catch (error) {
-    const status = error && typeof error.status === "number" ? error.status : 502;
-    sendJson(res, status, { ok: false, error: error instanceof Error ? error.message : "Desk request failed." });
-  }
-});
-
-const premarketFile = path.join(here, ".cache", "preopen-latest.json");
-const premarketArchiveDir = path.join(here, ".cache", "preopen");
-let premarketRun = null;
-
-function readPremarket() {
-  try {
-    return JSON.parse(readFileSync(premarketFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-async function archiveLib() {
-  return loadModule("bot/lib/preopen-archive.ts");
-}
-
-async function writePremarket(body) {
-  mkdirSync(path.dirname(premarketFile), { recursive: true });
-  writeFileSync(premarketFile, JSON.stringify(body));
-  const archive = await archiveLib();
-  archive.writeArchive(premarketArchiveDir, body);
-}
-
-async function archiveSavedPremarket() {
-  const saved = readPremarket();
-  if (saved?.sessionDate && saved?.buys && saved?.sells) {
-    const archive = await archiveLib();
-    archive.writeArchive(premarketArchiveDir, saved);
-  }
-}
-
-async function runPremarket() {
-  if (premarketRun) return premarketRun;
-  premarketRun = (async () => {
-    const preopen = await loadModule("bot/lib/preopen.ts");
-    const scan = await preopen.premarketScan();
-    if (scan.ok) {
-      const body = { ...scan, savedAt: new Date().toISOString() };
-      const saved = readPremarket();
-      const archive = await archiveLib();
-      archive.writeArchive(premarketArchiveDir, body);
-      if (!saved?.sessionDate || scan.sessionDate >= saved.sessionDate || saved.ruleVersion !== preopen.PREMARKET_RULE) {
-        await writePremarket(body);
-      }
-    }
-    return scan;
-  })().finally(() => {
-    premarketRun = null;
-  });
-  return premarketRun;
-}
-
-function armPremarket(preopen) {
-  const next = preopen.nextPremarketAt(new Date());
-  const wait = Math.max(1000, next.getTime() - Date.now());
-  console.log(`Premarket scan  ${preopen.premarketLabel(next)}`);
-  setTimeout(() => {
-    runPremarket()
-      .then((scan) => {
-        if (scan.ok) console.log(`Premarket saved  ${scan.sessionLabel} ${scan.asOf || ""}`.trim());
-        else console.log(`Premarket scan failed. ${scan.error}`);
-      })
-      .catch((error) => {
-        console.log(`Premarket scan failed. ${error instanceof Error ? error.message : "Unknown error"}`);
-      })
-      .finally(() => armPremarket(preopen));
-  }, wait);
-}
-
-async function startPremarket() {
-  const preopen = await loadModule("bot/lib/preopen.ts");
-  await archiveSavedPremarket();
-  const saved = readPremarket();
-  const today = preopen.istDateKey(new Date());
-  const due = preopen.premarketDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== preopen.PREMARKET_RULE);
-  const archiveStore = await archiveLib();
-  const missingLatest = Boolean(saved?.sessionDate) && !archiveStore.readArchive(premarketArchiveDir, saved.sessionDate);
-  if (due || missingLatest || !saved) {
-    runPremarket()
-      .then((scan) => {
-        if (scan.ok) console.log(`Premarket saved  ${scan.sessionLabel} ${scan.asOf || ""}`.trim());
-        else console.log(`Premarket scan failed. ${scan.error}`);
-      })
-      .catch((error) => {
-        console.log(`Premarket scan failed. ${error instanceof Error ? error.message : "Unknown error"}`);
-      });
-  } else if (!preopen.premarketDue(new Date())) {
-    runPremarket()
-      .then((scan) => {
-        if (scan.ok) console.log(`Premarket archived  ${scan.sessionLabel} ${scan.asOf || ""}`.trim());
-        else console.log(`Premarket scan failed. ${scan.error}`);
-      })
-      .catch((error) => {
-        console.log(`Premarket scan failed. ${error instanceof Error ? error.message : "Unknown error"}`);
-      });
-  }
-  armPremarket(preopen);
-}
-
-const morningFile = path.join(here, ".cache", "morning-latest.json");
-let morningRun = null;
-
-function readMorning() {
-  try {
-    return JSON.parse(readFileSync(morningFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeMorning(body) {
-  mkdirSync(path.dirname(morningFile), { recursive: true });
-  writeFileSync(morningFile, JSON.stringify(body));
-}
-
-async function runMorning() {
-  if (morningRun) return morningRun;
-  morningRun = (async () => {
-    const morning = await loadModule("bot/lib/morning.ts");
-    const report = await morning.morningReport();
-    if (report.ok) writeMorning({ ...report, savedAt: new Date().toISOString() });
-    return report;
-  })().finally(() => {
-    morningRun = null;
-  });
-  return morningRun;
-}
-
-const rangeFile = path.join(here, ".cache", "range-latest.json");
-let rangeRun = null;
-
-function readRange() {
-  try {
-    return JSON.parse(readFileSync(rangeFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeRange(body) {
-  mkdirSync(path.dirname(rangeFile), { recursive: true });
-  writeFileSync(rangeFile, JSON.stringify(body));
-}
-
-function rangeStale(saved) {
-  const built = Date.parse(saved.builtAt);
-  return !Number.isFinite(built) || Date.now() - built > 6 * 60 * 60 * 1000;
-}
-
-async function runRange() {
-  if (rangeRun) return rangeRun;
-  rangeRun = (async () => {
-    const range = await loadModule("bot/lib/range.ts");
-    const report = await range.yearRangeReport();
-    if (report.ok) writeRange({ ...report, savedAt: new Date().toISOString() });
-    return report;
-  })().finally(() => {
-    rangeRun = null;
-  });
-  return rangeRun;
-}
-
-const patternFile = path.join(here, ".cache", "patterns-latest.json");
-let patternRun = null;
-
-function readPatterns() {
-  try {
-    return JSON.parse(readFileSync(patternFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writePatterns(body) {
-  mkdirSync(path.dirname(patternFile), { recursive: true });
-  writeFileSync(patternFile, JSON.stringify(body));
-}
-
-async function runPatterns() {
-  if (patternRun) return patternRun;
-  patternRun = (async () => {
-    const patterns = await loadModule("bot/lib/patterns.ts");
-    const report = await patterns.patternReport();
-    if (report.ok) writePatterns({ ...report, savedAt: new Date().toISOString() });
-    return report;
-  })().finally(() => {
-    patternRun = null;
-  });
-  return patternRun;
-}
-
-const growthFile = path.join(here, ".cache", "growth-latest.json");
-let growthRun = null;
-
-function readGrowth() {
-  try {
-    return JSON.parse(readFileSync(growthFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeGrowth(body) {
-  mkdirSync(path.dirname(growthFile), { recursive: true });
-  writeFileSync(growthFile, JSON.stringify(body));
-}
-
-async function runGrowth() {
-  if (growthRun) return growthRun;
-  growthRun = (async () => {
-    const growth = await loadModule("bot/lib/growth.ts");
-    const report = await growth.growthReport();
-    if (report.ok) writeGrowth({ ...report, savedAt: new Date().toISOString() });
-    return report;
-  })().finally(() => {
-    growthRun = null;
-  });
-  return growthRun;
-}
-
-const sectorFile = path.join(here, ".cache", "sectors-latest.json");
-let sectorRun = null;
-
-function readSectors() {
-  try {
-    return JSON.parse(readFileSync(sectorFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeSectors(body) {
-  mkdirSync(path.dirname(sectorFile), { recursive: true });
-  writeFileSync(sectorFile, JSON.stringify(body));
-}
-
-async function runSectors() {
-  if (sectorRun) return sectorRun;
-  sectorRun = (async () => {
-    const sectors = await loadModule("bot/lib/sectors.ts");
-    const report = await sectors.sectorReport();
-    if (report.ok) writeSectors({ ...report, savedAt: new Date().toISOString() });
-    return report;
-  })().finally(() => {
-    sectorRun = null;
-  });
-  return sectorRun;
-}
-
-const directionFile = path.join(here, ".cache", "direction-latest.json");
-let directionRun = null;
-
-function readDirection() {
-  try {
-    return JSON.parse(readFileSync(directionFile, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeDirection(body) {
-  mkdirSync(path.dirname(directionFile), { recursive: true });
-  writeFileSync(directionFile, JSON.stringify(body));
-}
-
-async function runDirection() {
-  if (directionRun) return directionRun;
-  directionRun = (async () => {
-    const direction = await loadModule("bot/lib/direction.ts");
-    const report = await direction.directionReport();
-    if (report.ok) writeDirection({ ...report, savedAt: new Date().toISOString() });
-    return report;
-  })().finally(() => {
-    directionRun = null;
-  });
-  return directionRun;
-}
-
-function morningStale(morning, saved, now = new Date()) {
-  if (!saved || saved.ruleVersion !== morning.MORNING_RULE) return true;
-  if (saved.briefingKey !== morning.briefingKey(now)) return true;
-  const slot = morning.briefingSlot(now).getTime();
-  return now.getTime() >= slot && Date.parse(saved.builtAt) < slot;
-}
-
-function armMorning(morning) {
-  const next = morning.nextMorningAt(new Date());
-  const wait = Math.max(1000, next.getTime() - Date.now());
-  console.log(`Morning brief  ${morning.morningLabel(next)}`);
-  setTimeout(() => {
-    runMorning()
-      .then((report) => {
-        if (report.ok) console.log(`Morning brief saved  ${report.briefingLabel}`);
-        else console.log(`Morning brief failed. ${report.error}`);
-      })
-      .catch((error) => {
-        console.log(`Morning brief failed. ${error instanceof Error ? error.message : "Unknown error"}`);
-      })
-      .finally(() => armMorning(morning));
-  }, wait);
-}
-
-async function startMorning() {
-  const morning = await loadModule("bot/lib/morning.ts");
-  const saved = readMorning();
-  if (morningStale(morning, saved)) {
-    runMorning()
-      .then((report) => {
-        if (report.ok) console.log(`Morning brief saved  ${report.briefingLabel}`);
-        else console.log(`Morning brief failed. ${report.error}`);
-      })
-      .catch((error) => {
-        console.log(`Morning brief failed. ${error instanceof Error ? error.message : "Unknown error"}`);
-      });
-  }
-  armMorning(morning);
-}
-
 function stopAgent() {
   if (agentChild && !agentChild.killed) agentChild.kill("SIGTERM");
 }
@@ -782,13 +104,35 @@ process.on("SIGTERM", () => {
   process.exit(0);
 });
 
-server.listen(deskPort, "127.0.0.1", () => {
-  console.log(`NSE F&O desk  http://127.0.0.1:${deskPort}`);
-  console.log(`Agent         ${agentUrl}`);
-  startPremarket().catch((error) => {
-    console.log(`Premarket schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+const server = createServer(async (req, res) => {
+  const host = req.headers.host || `127.0.0.1:${deskPort}`;
+  const url = `http://${host}${req.url || "/"}`;
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = chunks.length ? Buffer.concat(chunks) : undefined;
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) value.forEach((item) => headers.append(key, item));
+    else if (value) headers.set(key, value);
+  }
+  const request = new Request(url, {
+    method: req.method,
+    headers,
+    body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
   });
-  startMorning().catch((error) => {
-    console.log(`Morning schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+  const response = await handleDesk(request, { url: agentUrl, ensure: ensureAgent });
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  Readable.fromWeb(response.body).pipe(res);
+});
+
+server.listen(deskPort, deskHost, () => {
+  console.log(`NSE F&O desk  http://${deskHost === "0.0.0.0" ? "127.0.0.1" : deskHost}:${deskPort}`);
+  console.log(`Agent         ${agentUrl}`);
+  startDeskJobs().catch((error) => {
+    console.log(`Desk schedule failed. ${error instanceof Error ? error.message : "Unknown error"}`);
   });
 });

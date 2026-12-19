@@ -4,3 +4,7 @@ node_modules
 .agent-serve
 memory
 desk/.cache
+desk/generated
+.next
+.pglite
+*.tsbuildinfo
