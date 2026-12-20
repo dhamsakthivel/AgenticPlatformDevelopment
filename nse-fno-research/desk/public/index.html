@@ -7,6 +7,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    try {
+      if (localStorage.getItem("desk-theme") === "light") document.documentElement.dataset.theme = "light";
+    } catch {}
+  </script>
   <style>
     :root {
       /* Surfaces (60% canvas / 30% elevated & borders) */
@@ -334,6 +339,49 @@
     @media (prefers-reduced-motion: reduce) {
       .ticker-track, .skeleton i, .price.flash-up, .price.flash-down { animation: none; }
     }
+    html[data-theme="light"] {
+      --bg-canvas: #F4EDE0;
+      --bg-panel: #FBF7F0;
+      --bg-elevated: #EBE2D2;
+      --border-subtle: rgba(14, 34, 64, 0.14);
+      --border-strong: rgba(14, 34, 64, 0.28);
+      --text-primary: #0E2240;
+      --text-secondary: #5C6B82;
+      --text-muted: #5C6B82;
+      --accent-primary: #C4841A;
+      --accent-gold: #B87712;
+      --bullish-text: #0F7A4A;
+      --bullish-bg: rgba(15, 122, 74, 0.12);
+      --bearish-text: #B4233A;
+      --bearish-bg: rgba(180, 35, 58, 0.12);
+      --range-bg: rgba(196, 132, 26, 0.16);
+      color-scheme: light;
+    }
+    html[data-theme="light"] body { color-scheme: light; }
+    html[data-theme="light"] .command {
+      background: #0E2240;
+      color: #F4EDE0;
+      border-bottom-color: rgba(244, 237, 224, 0.14);
+    }
+    html[data-theme="light"] .command h1,
+    html[data-theme="light"] .tick b,
+    html[data-theme="light"] .search-trigger kbd { color: #F4EDE0; }
+    html[data-theme="light"] .mast,
+    html[data-theme="light"] .search-trigger,
+    html[data-theme="light"] .market-badge.closed { color: rgba(244, 237, 224, 0.72); }
+    html[data-theme="light"] .ticker,
+    html[data-theme="light"] .market-badge,
+    html[data-theme="light"] .search-trigger,
+    html[data-theme="light"] #theme-toggle {
+      background: rgba(244, 237, 224, 0.08);
+      border-color: rgba(244, 237, 224, 0.16);
+      color: #F4EDE0;
+    }
+    html[data-theme="light"] .command .up-text { color: #7DDBA8; }
+    html[data-theme="light"] .command .down-text { color: #F0A0AB; }
+    html[data-theme="light"] .market-badge.live { color: #7DDBA8; background: rgba(15, 122, 74, 0.28); border-color: rgba(125, 219, 168, 0.28); }
+    html[data-theme="light"] .market-badge.pre { color: #F0C36A; background: rgba(196, 132, 26, 0.28); border-color: rgba(240, 195, 106, 0.28); }
+    html[data-theme="light"] button:not(.secondary):not(.link):not(.search-trigger) { color: #0E2240; }
   </style>
 </head>
 <body>
@@ -347,6 +395,7 @@
     </div>
     <div class="command-tools">
       <button type="button" class="search-trigger" id="search-trigger">Search <kbd>⌘K</kbd> <kbd>/</kbd></button>
+      <button type="button" class="secondary" id="theme-toggle">Light theme</button>
       <span class="market-badge closed" id="market-status">Market</span>
     </div>
   </header>
@@ -433,6 +482,13 @@
     function num(value, digits = 2) {
       if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
       return Number(value).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+    function rupees(value) {
+      if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+      return `₹${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+    }
+    function valueTotal(rows) {
+      return (rows || []).reduce((sum, row) => sum + (Number(row.matchedValue) || 0), 0);
     }
     function signed(value, digits = 2) {
       if (value === null || value === undefined) return "—";
@@ -548,6 +604,7 @@
           <td>${num(row.previousClose)}${row.priorClose ? `<div class="hint">Ex-action base. Unadjusted close ${num(row.priorClose)}</div>` : ""}</td>
           <td>${num(row.bidQty, 0)} @ ${num(row.bidPrice)}</td>
           <td>${num(row.askQty, 0)} @ ${num(row.askPrice)}</td>
+          <td>${rupees(row.matchedValue)}</td>
           <td class="${changeClass(row.bidVsClose)}">${signed(row.bidVsClose)}%</td>
           <td class="${changeClass(row.askVsClose)}">${signed(row.askVsClose)}%</td>
         </tr>`).join("");
@@ -555,8 +612,8 @@
         <h2>${escapeHtml(title)}</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Sector</th><th>Previous close</th><th>Bid</th><th>Ask</th><th>Bid vs close</th><th>Ask vs close</th></tr></thead>
-            <tbody>${body || "<tr><td colspan='8'>None on this scan.</td></tr>"}</tbody>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Sector</th><th>Previous close</th><th>Bid</th><th>Ask</th><th>Value</th><th>Bid vs close</th><th>Ask vs close</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='9'>None on this scan.</td></tr>"}</tbody>
           </table>
         </div>`;
     }
@@ -615,6 +672,11 @@
         </div>
         ${premarketArchivePicker(scan)}
         <p class="hint">${escapeHtml(scan.note || "")} Next scheduled run ${escapeHtml(scan.nextRunLabel || "09:10 IST")}.</p>
+        <div class="metrics three">
+          <div class="metric"><span>Top 4 buy value</span><b>${rupees(valueTotal(scan.buys))}</b></div>
+          <div class="metric"><span>Top 4 sell value</span><b>${rupees(valueTotal(scan.sells))}</b></div>
+          <div class="metric"><span>Total transactional value</span><b>${rupees(valueTotal(scan.buys) + valueTotal(scan.sells))}</b></div>
+        </div>
         ${premarketTable("Top 4 buy", scan.buys)}
         ${premarketTable("Top 4 sell", scan.sells)}`;
       board.querySelector("#refresh-premarket")?.addEventListener("click", () => loadPremarket(!scan.archived));
@@ -1969,6 +2031,19 @@
     document.querySelector("#morning").addEventListener("click", () => loadMorning(false));
     document.querySelector("#direction").addEventListener("click", () => loadDirection(false));
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
+    const themeToggle = document.querySelector("#theme-toggle");
+    function paintThemeToggle() {
+      const light = document.documentElement.dataset.theme === "light";
+      themeToggle.textContent = light ? "Dark theme" : "Light theme";
+    }
+    themeToggle.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      if (next === "light") document.documentElement.dataset.theme = "light";
+      else delete document.documentElement.dataset.theme;
+      try { localStorage.setItem("desk-theme", next); } catch {}
+      paintThemeToggle();
+    });
+    paintThemeToggle();
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
