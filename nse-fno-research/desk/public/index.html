@@ -9,20 +9,22 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --paper: #0B1120;
-      --panel: #111827;
-      --raised: #1E293B;
-      --ink: #E5E7EB;
-      --muted: #94A3B8;
-      --line: rgba(255, 255, 255, 0.08);
-      --focus: #38BDF8;
-      --gold: #F59E0B;
-      --up: #10B981;
-      --up-bg: rgba(16, 185, 129, 0.12);
-      --down: #F43F5E;
-      --down-bg: rgba(244, 63, 94, 0.12);
-      --range: #F59E0B;
-      --range-bg: rgba(245, 158, 11, 0.12);
+      --navy: #0E2240;
+      --cream: #F4EDE0;
+      --paper: #F4EDE0;
+      --panel: #FBF7F0;
+      --raised: #EBE2D2;
+      --ink: #0E2240;
+      --muted: #5C6B82;
+      --line: rgba(14, 34, 64, 0.14);
+      --focus: #C4841A;
+      --gold: #B87712;
+      --up: #0F7A4A;
+      --up-bg: rgba(15, 122, 74, 0.12);
+      --down: #B4233A;
+      --down-bg: rgba(180, 35, 58, 0.12);
+      --range: #B87712;
+      --range-bg: rgba(196, 132, 26, 0.16);
       --mono: "JetBrains Mono", ui-monospace, monospace;
       --sans: Inter, "Segoe UI", sans-serif;
     }
@@ -34,9 +36,10 @@
       font-family: var(--sans);
       font-size: 13px;
       line-height: 1.45;
-      color-scheme: dark;
+      color-scheme: light;
     }
     button, input, textarea, select { font: inherit; color: inherit; }
+    a { color: var(--focus); }
     .command {
       position: sticky;
       top: 0;
@@ -47,16 +50,18 @@
       align-items: center;
       min-height: 52px;
       padding: 8px 14px;
-      background: var(--paper);
-      border-bottom: 1px solid var(--line);
+      background: var(--navy);
+      color: var(--cream);
+      border-bottom: 1px solid rgba(244, 237, 224, 0.14);
     }
     .brand { display: flex; flex-direction: column; gap: 1px; min-width: 132px; }
-    .mast { letter-spacing: 0.12em; font-size: 10px; text-transform: uppercase; margin: 0; color: var(--muted); }
+    .mast { letter-spacing: 0.12em; font-size: 10px; text-transform: uppercase; margin: 0; color: rgba(244, 237, 224, 0.68); }
+    .command h1 { color: var(--cream); }
     h1 { font-family: var(--sans); font-weight: 650; font-size: 15px; letter-spacing: -0.03em; line-height: 1.1; margin: 0; }
     .ticker {
       overflow: hidden;
-      border: 1px solid var(--line);
-      background: var(--panel);
+      border: 1px solid rgba(244, 237, 224, 0.16);
+      background: rgba(244, 237, 224, 0.08);
       border-radius: 6px;
       min-height: 32px;
     }
@@ -72,22 +77,24 @@
     }
     .ticker:hover .ticker-track { animation-play-state: paused; }
     .tick { display: inline-flex; gap: 8px; white-space: nowrap; }
-    .tick b { font-weight: 600; color: var(--ink); }
+    .tick b { font-weight: 600; color: var(--cream); }
+    .command .up-text { color: #7DDBA8; }
+    .command .down-text { color: #F0A0AB; }
     .command-tools { display: flex; align-items: center; gap: 8px; }
     .market-badge, .search-trigger {
-      border: 1px solid var(--line);
-      background: var(--panel);
+      border: 1px solid rgba(244, 237, 224, 0.16);
+      background: rgba(244, 237, 224, 0.08);
       border-radius: 6px;
       padding: 6px 8px;
-      color: var(--ink);
+      color: var(--cream);
       white-space: nowrap;
     }
     .market-badge { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
-    .market-badge.live { color: var(--up); background: var(--up-bg); }
-    .market-badge.pre { color: var(--gold); background: var(--range-bg); }
-    .market-badge.closed { color: var(--muted); }
-    .search-trigger { cursor: pointer; color: var(--muted); }
-    .search-trigger kbd { font-family: var(--mono); color: var(--ink); }
+    .market-badge.live { color: #7DDBA8; background: rgba(15, 122, 74, 0.28); }
+    .market-badge.pre { color: #F0C36A; background: rgba(196, 132, 26, 0.28); }
+    .market-badge.closed { color: rgba(244, 237, 224, 0.72); }
+    .search-trigger { cursor: pointer; color: rgba(244, 237, 224, 0.78); }
+    .search-trigger kbd { font-family: var(--mono); color: var(--cream); }
     .status { font-size: 12px; color: var(--muted); margin: 0; }
     .status strong { color: var(--ink); font-weight: 600; }
     .nav {
@@ -129,7 +136,7 @@
     textarea { min-height: 96px; resize: vertical; }
     button {
       background: var(--focus);
-      color: #082f49;
+      color: var(--navy);
       border: 1px solid var(--focus);
       border-radius: 6px;
       padding: 7px 10px;
@@ -228,7 +235,7 @@
       font-weight: 600;
       cursor: pointer;
     }
-    tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
+    tbody tr:hover { background: rgba(196, 132, 26, 0.10); }
     h2 { font-family: var(--sans); font-weight: 650; font-size: 16px; letter-spacing: -0.02em; margin: 18px 0 8px; }
     .note { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 72px; }
     .note h3 { font-size: 14px; margin: 12px 0 4px; }
