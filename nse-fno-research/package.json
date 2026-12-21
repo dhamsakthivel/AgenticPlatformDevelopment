@@ -11,7 +11,8 @@
     "start": "next start",
     "preopen:test": "node --experimental-strip-types bot/lib/preopen-archive.test.ts",
     "optionbuy:test": "node --experimental-strip-types bot/lib/optionbuy.test.ts",
-    "reversal:test": "node --experimental-strip-types bot/lib/reversal.test.ts"
+    "reversal:test": "node --experimental-strip-types bot/lib/reversal.test.ts",
+    "sharpfall:test": "node --experimental-strip-types bot/lib/sharpfall.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

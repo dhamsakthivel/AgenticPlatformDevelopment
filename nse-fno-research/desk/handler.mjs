@@ -124,6 +124,20 @@ async function runDirection() {
   });
 }
 
+async function runSharpFall() {
+  return once("sharpfall", async () => {
+    const sharpfall = await loadModule("bot/lib/sharpfall.ts");
+    const report = await sharpfall.sharpFallReport();
+    if (report.ok) await writeCache("sharpfall", { ...report, savedAt: new Date().toISOString() });
+    return report;
+  });
+}
+
+function sharpFallStale(saved) {
+  const built = Date.parse(saved.builtAt);
+  return !Number.isFinite(built) || Date.now() - built > 2 * 60 * 1000;
+}
+
 async function cachedBoard(request, key, ruleKey, modulePath, run, stale) {
   const url = new URL(request.url);
   if (url.searchParams.get("fresh") === "1" && freshDue(key)) {
@@ -181,6 +195,9 @@ export async function handleDesk(request, agent) {
     }
     if (request.method === "GET" && url.pathname === "/api/patterns") {
       return cachedBoard(request, "patterns", "PATTERN_RULE", "bot/lib/patterns.ts", runPatterns, (saved) => rangeStale(saved));
+    }
+    if (request.method === "GET" && url.pathname === "/api/sharpfall") {
+      return cachedBoard(request, "sharpfall", "SHARP_FALL_RULE", "bot/lib/sharpfall.ts", runSharpFall, (saved) => sharpFallStale(saved));
     }
     if (request.method === "GET" && url.pathname === "/api/growth") {
       return cachedBoard(request, "growth", "GROWTH_RULE", "bot/lib/growth.ts", runGrowth, (saved) => rangeStale(saved));
