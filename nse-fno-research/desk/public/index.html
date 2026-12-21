@@ -407,7 +407,7 @@
     <button type="button" class="secondary" id="premarket">Premarket</button>
     <button type="button" class="secondary" id="range">52-week</button>
     <button type="button" class="secondary" id="patterns">Patterns</button>
-    <button type="button" class="secondary" id="sharpfall">Sharp fall</button>
+    <button type="button" class="secondary" id="profile">Profile</button>
     <button type="button" class="secondary" id="sectors">Sectors</button>
     <button type="button" class="secondary" id="growth">Growth</button>
     </nav>
@@ -593,7 +593,7 @@
     let premarketPayload = null;
     let rangePayload = null;
     let patternPayload = null;
-    let sharpFallPayload = null;
+    let profilePayload = null;
     let sectorPayload = null;
     let growthPayload = null;
     let viewToken = 0;
@@ -1236,68 +1236,85 @@
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The pattern trace did not answer in time." : (error.message || "The pattern trace did not answer."))}</p>`;
       }
     }
-    function sharpFallRows(rows) {
+    function profileRows(rows, empty) {
       const body = (rows || []).map((row) => `
         <tr>
-          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.name || "")}</div></td>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}" title="${escapeHtml(row.check || "")}">${escapeHtml(row.symbol)}</button><div class="hint">${row.throughBook ? "Book already reached" : "Shelf still open"}</div></td>
           <td>${escapeHtml(row.sector || "")}</td>
           <td>${num(row.last)}</td>
-          <td class="${changeClass(row.dayChangePercent)}">${signed(row.dayChangePercent)}%</td>
-          <td class="down-text">${signed(row.dropPercent)}%</td>
-          <td>${num(row.minutes, 0)}</td>
-          <td>${num(row.high)}</td>
-          <td>${num(row.low)}</td>
-          <td class="${changeClass(row.fromHighPercent)}">${signed(row.fromHighPercent)}%</td>
+          <td>${num(row.entry)}</td>
+          <td>${num(row.book)}</td>
+          <td>${num(row.val)}</td>
+          <td>${num(row.vah)}</td>
+          <td>${num(row.poc)}</td>
         </tr>`).join("");
-      return body || "<tr><td colspan='9'>No sharp fall is on the book right now.</td></tr>";
+      return body || `<tr><td colspan='8'>${empty}</td></tr>`;
     }
-    function paintSharpFall(report) {
-      sharpFallPayload = report;
+    function paintProfile(report) {
+      profilePayload = report;
+      const sells = report.sells || [];
+      const buys = report.buys || [];
       board.innerHTML = `
         <div class="head">
           <div>
-            <h2 class="name">Sharp fall</h2>
-            <p class="sub">${num((report.rows || []).length, 0)} of ${num(report.scanned, 0)} F&O names · ${escapeHtml(report.asOf || "time unavailable")}</p>
+            <h2 class="name">Profile</h2>
+            <p class="sub">${num(sells.length + buys.length, 0)} signals · ${num(report.scanned, 0)} F&O names · ${escapeHtml(report.asOf || "time unavailable")}</p>
           </div>
-          <button type="button" class="secondary" id="refresh-sharpfall">Refresh</button>
+          <button type="button" class="secondary" id="refresh-profile">Refresh</button>
         </div>
         <p class="hint">${escapeHtml(report.note || "")}</p>
         <div class="row" style="margin-top: 12px;">
-          <input id="sharpfall-find" type="text" placeholder="Find a name" autocomplete="off" maxlength="32" />
+          <input id="profile-find" type="text" placeholder="Find a name" autocomplete="off" maxlength="32" />
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Symbol</th><th>Sector</th><th>Last</th><th>Day</th><th>Sharp drop</th><th>Minutes</th><th>Drop high</th><th>Drop low</th><th>From high</th></tr></thead>
-            <tbody id="sharpfall-body">${sharpFallRows(report.rows)}</tbody>
-          </table>
+        <div class="scan-split">
+          <section class="scan-pane">
+            <h2>Sell <span class="hint">${num(sells.length, 0)}</span></h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Symbol</th><th>Sector</th><th>Last</th><th>Entry</th><th>Book</th><th>Value low</th><th>Value high</th><th>Control</th></tr></thead>
+                <tbody id="profile-sells">${profileRows(sells, "No sell is under yesterday's value.")}</tbody>
+              </table>
+            </div>
+          </section>
+          <section class="scan-pane">
+            <h2>Buy <span class="hint">${num(buys.length, 0)}</span></h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Symbol</th><th>Sector</th><th>Last</th><th>Entry</th><th>Book</th><th>Value low</th><th>Value high</th><th>Control</th></tr></thead>
+                <tbody id="profile-buys">${profileRows(buys, "No buy is over yesterday's value.")}</tbody>
+              </table>
+            </div>
+          </section>
         </div>
         ${report.missed ? `<p class="hint">${num(report.missed, 0)} names did not return a 5-minute chart.</p>` : ""}`;
-      board.querySelector("#refresh-sharpfall")?.addEventListener("click", () => loadSharpFall(true));
-      board.querySelector("#sharpfall-find")?.addEventListener("input", (event) => {
+      board.querySelector("#refresh-profile")?.addEventListener("click", () => loadProfile(true));
+      board.querySelector("#profile-find")?.addEventListener("input", (event) => {
         const query = event.target.value.trim().toUpperCase();
-        const rows = (report.rows || []).filter((row) => !query || `${row.symbol} ${row.name} ${row.sector}`.toUpperCase().includes(query));
-        const body = board.querySelector("#sharpfall-body");
-        if (body) body.innerHTML = sharpFallRows(rows);
+        const match = (row) => !query || `${row.symbol} ${row.name} ${row.sector}`.toUpperCase().includes(query);
+        const sellBody = board.querySelector("#profile-sells");
+        const buyBody = board.querySelector("#profile-buys");
+        if (sellBody) sellBody.innerHTML = profileRows(sells.filter(match), "No sell matches.");
+        if (buyBody) buyBody.innerHTML = profileRows(buys.filter(match), "No buy matches.");
         wireSymbols();
       });
       wireSymbols();
     }
-    async function loadSharpFall(fresh) {
+    async function loadProfile(fresh) {
       const token = ++viewToken;
-      if (!fresh && sharpFallPayload?.rows) {
-        paintSharpFall(sharpFallPayload);
+      if (!fresh && profilePayload?.sells && profilePayload?.buys) {
+        paintProfile(profilePayload);
         return;
       }
-      board.innerHTML = `<p class="hint">Reading 5-minute bars for the F&amp;O book…</p>`;
-      statusEl.innerHTML = "<strong>Desk ready</strong><br />Looking for sharp falls…";
+      board.innerHTML = `<p class="hint">Reading yesterday's volume profile for the F&amp;O book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Building the profile signal…";
       try {
-        const payload = await loadJson("/api/sharpfall", fresh);
+        const payload = await loadJson("/api/profile", fresh);
         if (token !== viewToken) return;
-        statusEl.innerHTML = "<strong>Desk ready</strong><br />Sharp fall scan is loaded. Open a name for the full board.";
-        paintSharpFall(payload);
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Profile signal is loaded. Open a name for the full board.";
+        paintProfile(payload);
       } catch (error) {
         if (token !== viewToken) return;
-        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The sharp-fall scan did not answer in time." : (error.message || "The sharp-fall scan did not answer."))}</p>`;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The profile signal did not answer in time." : (error.message || "The profile signal did not answer."))}</p>`;
       }
     }
     async function loadPremarket(fresh, date) {
@@ -2112,7 +2129,7 @@
     paintThemeToggle();
     document.querySelector("#range").addEventListener("click", () => loadRange(false));
     document.querySelector("#patterns").addEventListener("click", () => loadPatterns(false));
-    document.querySelector("#sharpfall").addEventListener("click", () => loadSharpFall(false));
+    document.querySelector("#profile").addEventListener("click", () => loadProfile(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
     document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
 

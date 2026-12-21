@@ -124,16 +124,16 @@ async function runDirection() {
   });
 }
 
-async function runSharpFall() {
-  return once("sharpfall", async () => {
-    const sharpfall = await loadModule("bot/lib/sharpfall.ts");
-    const report = await sharpfall.sharpFallReport();
-    if (report.ok) await writeCache("sharpfall", { ...report, savedAt: new Date().toISOString() });
+async function runProfileSignal() {
+  return once("profile", async () => {
+    const profile = await loadModule("bot/lib/profilesignal.ts");
+    const report = await profile.profileSignalReport();
+    if (report.ok) await writeCache("profile", { ...report, savedAt: new Date().toISOString() });
     return report;
   });
 }
 
-function sharpFallStale(saved) {
+function profileSignalStale(saved) {
   const built = Date.parse(saved.builtAt);
   return !Number.isFinite(built) || Date.now() - built > 2 * 60 * 1000;
 }
@@ -196,8 +196,8 @@ export async function handleDesk(request, agent) {
     if (request.method === "GET" && url.pathname === "/api/patterns") {
       return cachedBoard(request, "patterns", "PATTERN_RULE", "bot/lib/patterns.ts", runPatterns, (saved) => rangeStale(saved));
     }
-    if (request.method === "GET" && url.pathname === "/api/sharpfall") {
-      return cachedBoard(request, "sharpfall", "SHARP_FALL_RULE", "bot/lib/sharpfall.ts", runSharpFall, (saved) => sharpFallStale(saved));
+    if (request.method === "GET" && url.pathname === "/api/profile") {
+      return cachedBoard(request, "profile", "PROFILE_SIGNAL_RULE", "bot/lib/profilesignal.ts", runProfileSignal, (saved) => profileSignalStale(saved));
     }
     if (request.method === "GET" && url.pathname === "/api/growth") {
       return cachedBoard(request, "growth", "GROWTH_RULE", "bot/lib/growth.ts", runGrowth, (saved) => rangeStale(saved));

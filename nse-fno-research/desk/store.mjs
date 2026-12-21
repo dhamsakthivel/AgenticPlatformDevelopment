@@ -17,7 +17,7 @@ const files = {
   growth: path.join(cacheDir, "growth-latest.json"),
   sectors: path.join(cacheDir, "sectors-latest.json"),
   direction: path.join(cacheDir, "direction-latest.json"),
-  sharpfall: path.join(cacheDir, "sharpfall-latest.json"),
+  profile: path.join(cacheDir, "profile-latest.json"),
 };
 
 function readJson(file) {
