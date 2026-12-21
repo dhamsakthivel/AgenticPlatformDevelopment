@@ -602,6 +602,7 @@
         <tr>
           <td>${index + 1}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button></td>
+          <td>${row.entryState === "ready" ? num(row.entry) : "—"}<div class="hint">${escapeHtml(row.entryLabel || "")}</div></td>
           <td>${escapeHtml(row.sector || "—")}</td>
           <td>${num(row.previousClose)}${row.priorClose ? `<div class="hint">Ex-action base. Unadjusted close ${num(row.priorClose)}</div>` : ""}</td>
           <td>${num(row.bidQty, 0)} @ ${num(row.bidPrice)}</td>
@@ -614,8 +615,8 @@
         <h2>${escapeHtml(title)}</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Sector</th><th>Previous close</th><th>Bid</th><th>Ask</th><th>Value</th><th>Bid vs close</th><th>Ask vs close</th></tr></thead>
-            <tbody>${body || "<tr><td colspan='9'>None on this scan.</td></tr>"}</tbody>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Entry</th><th>Sector</th><th>Previous close</th><th>Bid</th><th>Ask</th><th>Value</th><th>Bid vs close</th><th>Ask vs close</th></tr></thead>
+            <tbody>${body || "<tr><td colspan='10'>None on this scan.</td></tr>"}</tbody>
           </table>
         </div>`;
     }
@@ -673,7 +674,7 @@
           <button type="button" class="secondary" id="refresh-premarket">${scan.archived ? "Latest" : "Refresh"}</button>
         </div>
         ${premarketArchivePicker(scan)}
-        <p class="hint">${escapeHtml(scan.note || "")} Next scheduled run ${escapeHtml(scan.nextRunLabel || "09:10 IST")}.</p>
+        <p class="hint">${escapeHtml(scan.note || "")} The 09:15 candle is not an entry. A sell entry is the close of the first red 15-minute candle after it. A buy entry is the close of the first green 15-minute candle after it. Quotes can be delayed. This is a research label, not an order. Next scheduled run ${escapeHtml(scan.nextRunLabel || "09:10 IST")}.</p>
         <div class="metrics three">
           <div class="metric"><span>Top 4 buy value</span><b>${rupees(valueTotal(scan.buys))}</b></div>
           <div class="metric"><span>Top 4 sell value</span><b>${rupees(valueTotal(scan.sells))}</b></div>

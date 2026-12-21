@@ -54,6 +54,12 @@ function rangeStale(saved) {
   return !Number.isFinite(built) || Date.now() - built > 6 * 60 * 60 * 1000;
 }
 
+async function withEntries(scan) {
+  if (!scan?.buys || !scan?.sells || !scan.sessionDate) return scan;
+  const candle = await loadModule("bot/lib/candleentry.ts");
+  return candle.attachPremarketEntries(scan);
+}
+
 export async function runPremarket() {
   return once("preopen", async () => {
     const preopen = await loadModule("bot/lib/preopen.ts");
@@ -219,11 +225,12 @@ export async function handleDesk(request, agent) {
         if (!savedDay) {
           return json(404, { ok: false, error: `No premarket scan is archived for ${wanted}.`, archive, nextRunLabel });
         }
-        return json(200, { ...preopen.attachSectors(savedDay), archive, nextRunLabel, archived: true });
+        return json(200, await withEntries({ ...preopen.attachSectors(savedDay), archive, nextRunLabel, archived: true }));
       }
       if (url.searchParams.get("fresh") === "1" && freshDue("preopen")) {
         const scan = await runPremarket();
-        return json(scan.ok === false ? 502 : 200, { ...scan, archive: await listArchive(), nextRunLabel });
+        const body = { ...scan, archive: await listArchive(), nextRunLabel };
+        return json(scan.ok === false ? 502 : 200, scan.ok ? await withEntries(body) : body);
       }
       let saved = await readCache("preopen");
       if (!saved?.buys || !saved?.sells) {
@@ -232,7 +239,7 @@ export async function handleDesk(request, agent) {
         else if (!saved) return json(502, { ...scan, archive, nextRunLabel });
       }
       if (saved?.buys && saved?.sells) {
-        return json(200, { ...preopen.attachSectors(saved), archive: await listArchive(), nextRunLabel });
+        return json(200, await withEntries({ ...preopen.attachSectors(saved), archive: await listArchive(), nextRunLabel }));
       }
       return json(200, {
         ok: true,

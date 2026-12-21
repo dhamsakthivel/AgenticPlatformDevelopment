@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import * as candleentry from "./generated/bot_lib_candleentry.mjs";
 import * as direction from "./generated/bot_lib_direction.mjs";
 import * as growth from "./generated/bot_lib_growth.mjs";
 import * as market from "./generated/bot_lib_market.mjs";
@@ -18,6 +19,7 @@ import * as stage2 from "./generated/bot_lib_stage2.mjs";
 import * as volume from "./generated/bot_lib_volume.mjs";
 
 const built = {
+  "bot/lib/candleentry.ts": candleentry,
   "bot/lib/direction.ts": direction,
   "bot/lib/growth.ts": growth,
   "bot/lib/market.ts": market,
