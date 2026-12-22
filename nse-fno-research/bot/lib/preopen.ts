@@ -2,7 +2,7 @@
 // https://www.nseindia.in/market-data/pre-open-market-cm-and-emerge-market
 // The desk runs this at 09:10 IST on weekdays, after order collection has closed.
 
-import { fnoBook } from "./morning";
+import { fnoBook } from "./morning.ts";
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
@@ -15,6 +15,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TOP = 4;
 export const PREMARKET_RULE = 4;
+
+export function premarketThin(scan: { ready?: boolean; buys?: unknown[]; sells?: unknown[] } | null | undefined): boolean {
+  return Boolean(scan?.ready) && Array.isArray(scan?.buys) && Array.isArray(scan?.sells) && scan.buys.length === 0 && scan.sells.length === 0;
+}
 
 export type PremarketRow = {
   symbol: string;

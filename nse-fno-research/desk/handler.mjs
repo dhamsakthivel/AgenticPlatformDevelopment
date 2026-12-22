@@ -67,6 +67,8 @@ export async function runPremarket() {
     if (scan.ok) {
       const body = { ...scan, savedAt: new Date().toISOString() };
       const saved = await readCache("preopen");
+      const savedHasNames = saved?.sessionDate === scan.sessionDate && ((saved.buys?.length || 0) + (saved.sells?.length || 0) > 0);
+      if (preopen.premarketThin(scan) && savedHasNames) return saved;
       await writeArchive(body);
       if (!saved?.sessionDate || scan.sessionDate >= saved.sessionDate || saved.ruleVersion !== preopen.PREMARKET_RULE) {
         await writeCache("preopen", body);
@@ -237,6 +239,10 @@ export async function handleDesk(request, agent) {
         const scan = await runPremarket();
         if (scan.ok) saved = await readCache("preopen");
         else if (!saved) return json(502, { ...scan, archive, nextRunLabel });
+      }
+      if (preopen.premarketThin(saved) && preopen.premarketDue(new Date()) && freshDue("preopen-thin")) {
+        const scan = await runPremarket();
+        if (scan.ok) saved = await readCache("preopen");
       }
       if (saved?.buys && saved?.sells) {
         return json(200, await withEntries({ ...preopen.attachSectors(saved), archive: await listArchive(), nextRunLabel }));

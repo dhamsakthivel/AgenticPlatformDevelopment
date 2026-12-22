@@ -55,7 +55,7 @@ export async function startDeskJobs() {
   }
   const saved = await readCache("preopen");
   const today = preopen.istDateKey(new Date());
-  const due = preopen.premarketDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== preopen.PREMARKET_RULE);
+  const due = preopen.premarketDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== preopen.PREMARKET_RULE || preopen.premarketThin(saved));
   const missingLatest = Boolean(saved?.sessionDate) && !(await readArchive(saved.sessionDate));
   if (due || missingLatest || !saved) {
     runPremarket()

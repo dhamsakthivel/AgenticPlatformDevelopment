@@ -168,15 +168,23 @@
       font-weight: 600;
       transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
     }
-    button.secondary, .nav button {
+    button.secondary {
+      background: var(--accent-primary);
+      color: var(--bg-canvas);
+      border-color: var(--accent-primary);
+      font-weight: 700;
+      padding: 7px 12px;
+    }
+    .nav button {
       background: transparent;
       color: var(--ink);
       border-color: var(--line);
       font-weight: 500;
+      transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
     }
-    .nav button { transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
     .nav button[aria-current="page"] { border-color: var(--accent-primary); color: var(--accent-primary); background: var(--bg-elevated); }
-    button.secondary:hover, .nav button:hover, .chips button:hover { background: var(--bg-elevated); border-color: var(--border-strong); }
+    button.secondary:hover { filter: brightness(1.06); background: var(--accent-primary); border-color: var(--accent-primary); }
+    .nav button:hover, .chips button:hover { background: var(--bg-elevated); border-color: var(--border-strong); }
     button.link { background: transparent; color: var(--focus); border: 0; padding: 0; font-weight: 600; }
     button.link:hover { text-decoration: underline; }
     button:disabled { opacity: 0.55; cursor: wait; }
@@ -382,6 +390,9 @@
     html[data-theme="light"] .market-badge.live { color: #7DDBA8; background: rgba(15, 122, 74, 0.28); border-color: rgba(125, 219, 168, 0.28); }
     html[data-theme="light"] .market-badge.pre { color: #F0C36A; background: rgba(196, 132, 26, 0.28); border-color: rgba(240, 195, 106, 0.28); }
     html[data-theme="light"] button:not(.secondary):not(.link):not(.search-trigger) { color: #0E2240; }
+    html[data-theme="light"] button.secondary { color: #0E2240; background: #C4841A; border-color: #8A5A10; }
+    html[data-theme="light"] .nav button { background: transparent; color: #0E2240; border-color: rgba(14, 34, 64, 0.28); }
+    html[data-theme="light"] .nav button[aria-current="page"] { background: #EBE2D2; color: #8A5A10; border-color: #C4841A; }
   </style>
 </head>
 <body>
