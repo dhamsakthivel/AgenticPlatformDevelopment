@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@import "./desk.css";
+
+@theme {
+  --font-display: Fraunces, "Iowan Old Style", Georgia, serif;
+  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
+  --color-canvas: #0c1422;
+  --color-panel: #141c2c;
+  --color-ink: #f4efe6;
+  --color-accent: #c9a15b;
+}

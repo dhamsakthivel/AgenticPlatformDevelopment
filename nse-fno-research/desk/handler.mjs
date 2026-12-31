@@ -171,6 +171,18 @@ export async function handleDesk(request, agent) {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
       });
     }
+    if (request.method === "GET" && (url.pathname === "/desk.js" || url.pathname === "/desk.css")) {
+      const file = url.pathname === "/desk.js"
+        ? path.join(here, "..", "public", "desk.js")
+        : path.join(here, "..", "app", "desk.css");
+      if (!existsSync(file)) return json(404, { ok: false, error: "Not found." });
+      return new Response(readFileSync(file), {
+        headers: {
+          "content-type": url.pathname === "/desk.js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      });
+    }
     if (request.method === "GET" && url.pathname === "/api/health") {
       return json(200, { ok: true });
     }

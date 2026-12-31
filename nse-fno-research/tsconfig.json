@@ -30,6 +30,8 @@
     ]
   },
   "include": [
+    "app/**/*",
+    "components/**/*",
     "bot/**/*",
     "evals/**/*",
     ".next/types/**/*.ts",
