@@ -55,14 +55,14 @@
     section.board { padding: 20px 28px 40px; min-width: 0; }
     label { display: block; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; }
-    input[type="text"], textarea {
+    select, input[type="text"], textarea {
       width: 100%;
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: 2px;
       padding: 9px 10px;
     }
-    input[type="text"]:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+    select:focus, input[type="text"]:focus, textarea:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
     textarea { min-height: 96px; resize: vertical; }
     button {
       background: var(--ink);
@@ -355,8 +355,28 @@
         });
       });
     }
+    function premarketArchivePicker(scan) {
+      const sessions = scan.archive || [];
+      if (!sessions.length) return "";
+      const options = sessions.map((entry) => {
+        const selected = entry.sessionDate === scan.sessionDate ? " selected" : "";
+        return `<option value="${escapeHtml(entry.sessionDate)}"${selected}>${escapeHtml(entry.sessionLabel || entry.sessionDate)}</option>`;
+      }).join("");
+      return `
+        <label for="premarket-date">Saved session</label>
+        <div class="row">
+          <select id="premarket-date">${options}</select>
+        </div>
+        <p class="hint">Each session's top 4 buy and top 4 sell stay on this desk.</p>`;
+    }
+    function wirePremarketArchive() {
+      board.querySelector("#premarket-date")?.addEventListener("change", (event) => {
+        const date = event.target.value;
+        if (date) loadPremarket(false, date);
+      });
+    }
     function paintPremarket(scan) {
-      premarketPayload = scan;
+      if (!scan.archived) premarketPayload = scan;
       if (!scan.ready) {
         board.innerHTML = `
           <div class="head">
@@ -366,8 +386,10 @@
             </div>
             <button type="button" class="secondary" id="refresh-premarket">Run now</button>
           </div>
-          <p class="hint">${escapeHtml(scan.note || "The premarket scan runs at 09:10 IST on weekdays.")}</p>`;
+          <p class="hint">${escapeHtml(scan.note || "The premarket scan runs at 09:10 IST on weekdays.")}</p>
+          ${premarketArchivePicker(scan)}`;
         board.querySelector("#refresh-premarket")?.addEventListener("click", () => loadPremarket(true));
+        wirePremarketArchive();
         return;
       }
       board.innerHTML = `
@@ -376,12 +398,14 @@
             <h2 class="name">Premarket</h2>
             <p class="sub">${escapeHtml(scan.sessionLabel || "—")} · ${escapeHtml(scan.asOf || "time unavailable")} · ${num(scan.advances, 0)} up · ${num(scan.declines, 0)} down · ${num(scan.unchanged, 0)} unchanged</p>
           </div>
-          <button type="button" class="secondary" id="refresh-premarket">Refresh</button>
+          <button type="button" class="secondary" id="refresh-premarket">${scan.archived ? "Latest" : "Refresh"}</button>
         </div>
+        ${premarketArchivePicker(scan)}
         <p class="hint">${escapeHtml(scan.note || "")} Next scheduled run ${escapeHtml(scan.nextRunLabel || "09:10 IST")}.</p>
         ${premarketTable("Top 4 buy", scan.buys)}
         ${premarketTable("Top 4 sell", scan.sells)}`;
-      board.querySelector("#refresh-premarket")?.addEventListener("click", () => loadPremarket(true));
+      board.querySelector("#refresh-premarket")?.addEventListener("click", () => loadPremarket(!scan.archived));
+      wirePremarketArchive();
       wireSymbols();
     }
     function sessionText(sessions) {
@@ -930,16 +954,17 @@
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The pattern trace did not answer in time." : (error.message || "The pattern trace did not answer."))}</p>`;
       }
     }
-    async function loadPremarket(fresh) {
+    async function loadPremarket(fresh, date) {
       const token = ++viewToken;
-      if (!fresh && premarketPayload) {
+      if (!fresh && !date && premarketPayload) {
         paintPremarket(premarketPayload);
         return;
       }
       board.innerHTML = `<p class="hint">Loading the premarket scan…</p>`;
       statusEl.innerHTML = "<strong>Desk ready</strong><br />Loading the premarket scan…";
       try {
-        const response = await fetch(fresh ? "/api/preopen?fresh=1" : "/api/preopen", { signal: AbortSignal.timeout(45000) });
+        const query = date ? `?date=${encodeURIComponent(date)}` : fresh ? "?fresh=1" : "";
+        const response = await fetch(`/api/preopen${query}`, { signal: AbortSignal.timeout(45000) });
         const payload = await response.json();
         if (token !== viewToken) return;
         if (!response.ok || payload.ok === false) {

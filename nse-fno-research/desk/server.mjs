@@ -314,14 +314,27 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/preopen") {
       const preopen = await loadModule("bot/lib/preopen.ts");
       const nextRunLabel = preopen.premarketLabel(preopen.nextPremarketAt(new Date()));
+      const archiveStore = await archiveLib();
+      const archive = archiveStore.listArchive(premarketArchiveDir);
+      const wanted = url.searchParams.get("date");
+      if (wanted) {
+        const savedDay = archiveStore.readArchive(premarketArchiveDir, wanted);
+        if (!savedDay) {
+          sendJson(res, 404, { ok: false, error: `No premarket scan is archived for ${wanted}.`, archive, nextRunLabel });
+          return;
+        }
+        sendJson(res, 200, { ...preopen.attachSectors(savedDay), archive, nextRunLabel, archived: true });
+        return;
+      }
       if (url.searchParams.get("fresh") === "1") {
         const scan = await runPremarket();
-        sendJson(res, scan.ok === false ? 502 : 200, { ...scan, nextRunLabel });
+        const archiveStore = await archiveLib();
+        sendJson(res, scan.ok === false ? 502 : 200, { ...scan, archive: archiveStore.listArchive(premarketArchiveDir), nextRunLabel });
         return;
       }
       const saved = readPremarket();
       if (saved?.buys && saved?.sells) {
-        sendJson(res, 200, { ...preopen.attachSectors(saved), nextRunLabel });
+        sendJson(res, 200, { ...preopen.attachSectors(saved), archive, nextRunLabel });
         return;
       }
       if (!saved) {
@@ -329,11 +342,12 @@ const server = createServer(async (req, res) => {
           ok: true,
           ready: false,
           nextRunLabel,
-          note: "The premarket scan runs at 09:10 IST on weekdays. The result stays on this desk after that.",
+          archive,
+          note: "The premarket scan runs at 09:10 IST on weekdays. Each session's Buy and Sell lists are saved on this desk.",
         });
         return;
       }
-      sendJson(res, 200, { ...saved, nextRunLabel });
+      sendJson(res, 200, { ...saved, archive, nextRunLabel });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/research") {
@@ -438,6 +452,7 @@ const server = createServer(async (req, res) => {
 });
 
 const premarketFile = path.join(here, ".cache", "preopen-latest.json");
+const premarketArchiveDir = path.join(here, ".cache", "preopen");
 let premarketRun = null;
 
 function readPremarket() {
@@ -448,9 +463,23 @@ function readPremarket() {
   }
 }
 
-function writePremarket(body) {
+async function archiveLib() {
+  return loadModule("bot/lib/preopen-archive.ts");
+}
+
+async function writePremarket(body) {
   mkdirSync(path.dirname(premarketFile), { recursive: true });
   writeFileSync(premarketFile, JSON.stringify(body));
+  const archive = await archiveLib();
+  archive.writeArchive(premarketArchiveDir, body);
+}
+
+async function archiveSavedPremarket() {
+  const saved = readPremarket();
+  if (saved?.sessionDate && saved?.buys && saved?.sells) {
+    const archive = await archiveLib();
+    archive.writeArchive(premarketArchiveDir, saved);
+  }
 }
 
 async function runPremarket() {
@@ -458,7 +487,15 @@ async function runPremarket() {
   premarketRun = (async () => {
     const preopen = await loadModule("bot/lib/preopen.ts");
     const scan = await preopen.premarketScan();
-    if (scan.ok) writePremarket({ ...scan, savedAt: new Date().toISOString() });
+    if (scan.ok) {
+      const body = { ...scan, savedAt: new Date().toISOString() };
+      const saved = readPremarket();
+      const archive = await archiveLib();
+      archive.writeArchive(premarketArchiveDir, body);
+      if (!saved?.sessionDate || scan.sessionDate >= saved.sessionDate || saved.ruleVersion !== preopen.PREMARKET_RULE) {
+        await writePremarket(body);
+      }
+    }
     return scan;
   })().finally(() => {
     premarketRun = null;
@@ -485,12 +522,25 @@ function armPremarket(preopen) {
 
 async function startPremarket() {
   const preopen = await loadModule("bot/lib/preopen.ts");
+  await archiveSavedPremarket();
   const saved = readPremarket();
   const today = preopen.istDateKey(new Date());
-  if (preopen.premarketDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== preopen.PREMARKET_RULE)) {
+  const due = preopen.premarketDue(new Date()) && (saved?.sessionDate !== today || saved?.ruleVersion !== preopen.PREMARKET_RULE);
+  const archiveStore = await archiveLib();
+  const missingLatest = Boolean(saved?.sessionDate) && !archiveStore.readArchive(premarketArchiveDir, saved.sessionDate);
+  if (due || missingLatest || !saved) {
     runPremarket()
       .then((scan) => {
         if (scan.ok) console.log(`Premarket saved  ${scan.sessionLabel} ${scan.asOf || ""}`.trim());
+        else console.log(`Premarket scan failed. ${scan.error}`);
+      })
+      .catch((error) => {
+        console.log(`Premarket scan failed. ${error instanceof Error ? error.message : "Unknown error"}`);
+      });
+  } else if (!preopen.premarketDue(new Date())) {
+    runPremarket()
+      .then((scan) => {
+        if (scan.ok) console.log(`Premarket archived  ${scan.sessionLabel} ${scan.asOf || ""}`.trim());
         else console.log(`Premarket scan failed. ${scan.error}`);
       })
       .catch((error) => {
