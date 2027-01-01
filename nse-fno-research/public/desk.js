@@ -506,12 +506,12 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         <div class="head">
           <div>
             <h2 class="name">Research gate</h2>
-            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")} · top 5 at the 52-week high and low · top 3 new shorts · top 3 new longs</p>
+            <p class="sub">${escapeHtml(labels.join(" · ") || "Last three sessions")}</p>
           </div>
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
         <div class="bento">
-          <div class="metric wide tint-peri"><span>Sessions</span><b>${escapeHtml(labels.join(" · ") || "Last three")}</b><span>Futures direction uses these closes</span></div>
+          <div class="metric wide tint-peri"><span>Sessions</span><b>${labels.length ? labels.map((label) => escapeHtml(label)).join("<br>") : "Last three"}</b><span>Futures direction uses these closes</span></div>
           <div class="metric tint-blush"><span>New shorts</span><b class="down-text">${num(gate.shorts.length, 0)}</b><span>At least two sessions</span></div>
           <div class="metric tint-mint"><span>New longs</span><b class="up-text">${num(gate.longs.length, 0)}</b><span>At least two sessions</span></div>
         </div>
@@ -1989,6 +1989,9 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       const paused = strip.classList.toggle("paused");
       document.querySelector("#ticker-pause").setAttribute("aria-pressed", paused ? "true" : "false");
       document.querySelector("#ticker-pause").textContent = paused ? "Play strip" : "Pause strip";
+    });
+    document.addEventListener("visibilitychange", () => {
+      document.querySelector("#market-strip")?.classList.toggle("away", document.hidden);
     });
     document.querySelector("#watch-add").addEventListener("click", () => {
       const name = symbolInput.value.trim().toUpperCase();
