@@ -196,6 +196,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     let profilePayload = null;
     let sectorPayload = null;
     let growthPayload = null;
+    let sarPayload = null;
     let viewToken = 0;
     function premarketTable(title, rows) {
       const body = (rows || []).map((row, index) => `
@@ -1736,6 +1737,79 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       board.querySelector("#refresh-growth")?.addEventListener("click", () => loadGrowth(true));
       wireSymbols();
     }
+    function sarStrike(row) {
+      const strike = row.strike;
+      if (!strike) return `<td colspan="3">${escapeHtml(row.strikeError || "Option chain unavailable")}</td>`;
+      const side = strike.side === "call" ? "Call" : "Put";
+      const enter = strike.enterStrike === null || strike.enterStrike === undefined ? "—" : `${side} ${num(strike.enterStrike, 0)}`;
+      const exit = strike.exitStrike === null || strike.exitStrike === undefined ? "—" : `${side} ${num(strike.exitStrike, 0)}`;
+      const enterNote = strike.enterPremium === null || strike.enterPremium === undefined ? escapeHtml(strike.expiry || "") : `${escapeHtml(strike.expiry || "")} · ${num(strike.enterPremium)}`;
+      const exitNote = strike.exitPremium === null || strike.exitPremium === undefined ? "Nearest SAR" : `Premium ${num(strike.exitPremium)}`;
+      return `<td><b>${escapeHtml(enter)}</b><div class="hint">${enterNote}</div></td><td><b>${escapeHtml(exit)}</b><div class="hint">${exitNote}</div></td><td>${escapeHtml(strike.expiry || "—")}</td>`;
+    }
+    function sarRows(rows, empty) {
+      if (!rows || rows.length === 0) return `<tr><td colspan="8">${escapeHtml(empty)}</td></tr>`;
+      return rows.map((row) => `
+        <tr>
+          <td>${num(row.rank, 0)}</td>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")}</div></td>
+          <td>${num(row.price)}</td>
+          <td>${num(row.sar)}</td>
+          <td class="${row.side === "up" ? "up-text" : "down-text"}">${signed(row.gapPercent, 2)}%</td>
+          ${sarStrike(row)}
+        </tr>`).join("");
+    }
+    function paintSar(report) {
+      sarPayload = report;
+      board.innerHTML = `
+        <div class="head">
+          <div>
+            <h2 class="name">Parabolic SAR</h2>
+            <p class="sub">${num(report.scanned, 0)} F&amp;O names · daily bars through ${escapeHtml(report.asOf || "the last session")}${report.missed ? ` · ${num(report.missed, 0)} charts missing` : ""}</p>
+          </div>
+          <button type="button" class="secondary" id="refresh-sar">Refresh</button>
+        </div>
+        <p class="hint">${escapeHtml(report.note || "")}</p>
+        <h3>Top 3 uptrend</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
+            <tbody>${sarRows(report.uptrend, "No uptrend cleared the SAR scan.")}</tbody>
+          </table>
+        </div>
+        <h3>Top 3 downtrend</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
+            <tbody>${sarRows(report.downtrend, "No downtrend cleared the SAR scan.")}</tbody>
+          </table>
+        </div>`;
+      board.querySelector("#refresh-sar")?.addEventListener("click", () => loadSar(true));
+      wireSymbols();
+    }
+    async function loadSar(fresh) {
+      const token = ++viewToken;
+      if (!fresh && sarPayload?.uptrend) {
+        paintSar(sarPayload);
+        return;
+      }
+      board.innerHTML = `<p class="hint">Scanning Parabolic SAR across the F&amp;O book…</p>`;
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />Scanning Parabolic SAR…";
+      try {
+        const response = await fetch(fresh ? "/api/sar?fresh=1" : "/api/sar", { signal: AbortSignal.timeout(180000) });
+        const payload = await response.json();
+        if (token !== viewToken) return;
+        if (!response.ok || payload.ok === false) {
+          board.innerHTML = `<p class="error">${escapeHtml(payload.error || "The Parabolic SAR scan did not load.")}</p>`;
+          return;
+        }
+        statusEl.innerHTML = "<strong>Desk ready</strong><br />Parabolic SAR scan is loaded. Open a name for the full board.";
+        paintSar(payload);
+      } catch (error) {
+        if (token !== viewToken) return;
+        board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The Parabolic SAR scan did not answer in time." : (error.message || "The Parabolic SAR scan did not answer."))}</p>`;
+      }
+    }
     async function loadGrowth(fresh) {
       const token = ++viewToken;
       if (!fresh && growthPayload?.rows) {
@@ -1789,6 +1863,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     document.querySelector("#profile").addEventListener("click", () => loadProfile(false));
     document.querySelector("#sectors").addEventListener("click", () => loadSectors(false));
     document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
+    document.querySelector("#sar").addEventListener("click", () => loadSar(false));
 
     const navButtons = [...document.querySelectorAll(".nav button[data-board]")];
     function desktopNav() {
@@ -1894,6 +1969,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       profile: "Stock profile",
       sectors: "Sector analysis",
       growth: "Growth scanner",
+      sar: "Parabolic SAR",
       watchlists: "Watchlists",
       saved: "Saved research",
       recent: "Recently viewed",
@@ -2105,6 +2181,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       "refresh-morning": () => loadMorning(true),
       "refresh-sectors": () => loadSectors(true),
       "refresh-growth": () => loadGrowth(true),
+      "refresh-sar": () => loadSar(true),
     };
     const TEXT_HEADERS = new Set([
       "symbol", "sector", "action", "bulk or block", "level", "reading", "name",
@@ -2254,6 +2331,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
               "refresh-morning": () => loadMorning(false),
               "refresh-sectors": () => loadSectors(false),
               "refresh-growth": () => loadGrowth(false),
+              "refresh-sar": () => loadSar(false),
             };
             saved[refresh.id]?.();
           }
@@ -2457,6 +2535,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       loadProfile,
       loadSectors,
       loadGrowth,
+      loadSar,
       markNav,
       paintCrumbs,
       toast,
@@ -2478,6 +2557,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         profile: profilePayload,
         sectors: sectorPayload,
         growth: growthPayload,
+        sar: sarPayload,
       }),
     };
     queueMicrotask(() => {
