@@ -6,9 +6,11 @@ import { fnoBook } from "./morning.js";
 import { optionBookFor, optionIntraday } from "./optionchain.js";
 import { suggestOptionBuy, type BuyQuote } from "./optionbuy.js";
 import { historyStrike, loadBhavcopy, optionClose, type HistoryResult, type HistoryStrike } from "./sarhistory.js";
+import { directionReport } from "./direction.js";
+import { yearRangeReport } from "./range.js";
 import { dailyBars } from "./stage2.js";
 
-export const SAR_RULE = 7;
+export const SAR_RULE = 8;
 const STEP = 0.02;
 const MAX_AF = 0.2;
 const TOP = 3;
@@ -58,6 +60,10 @@ export type SarRow = {
   gapPercent: number;
   barsInTrend: number;
   side: "up" | "down";
+  weekHigh: number | null;
+  weekLow: number | null;
+  futuresSide: "Up" | "Down" | "Flat" | null;
+  futuresChange: number | null;
   strike: SarStrike | null;
   strikeError: string | null;
   hour: SarHour | null;
@@ -125,6 +131,26 @@ export type SarReport = {
 };
 
 export type SarFailure = { ok: false; error: string };
+
+export function yearRange(bars: SarBar[]): { high: number; low: number } | null {
+  const window = bars.slice(-252);
+  if (window.length === 0) return null;
+  let high = window[0].high;
+  let low = window[0].low;
+  for (const bar of window) {
+    if (bar.high > high) high = bar.high;
+    if (bar.low < low) low = bar.low;
+  }
+  if (!(high > 0) || !(low > 0)) return null;
+  return { high: round(high), low: round(low) };
+}
+
+export function futuresSide(priceChange: number | null): "Up" | "Down" | "Flat" | null {
+  if (priceChange === null || !Number.isFinite(priceChange)) return null;
+  if (priceChange > 0) return "Up";
+  if (priceChange < 0) return "Down";
+  return "Flat";
+}
 
 function round(value: number, digits = 2): number {
   const scale = 10 ** digits;
@@ -564,7 +590,7 @@ function scoreHistory(
 export async function sarReport(): Promise<SarReport | SarFailure> {
   try {
     const book = fnoBook();
-    const found: Omit<SarRow, "rank" | "strike" | "strikeError" | "hour">[] = [];
+    const found: Omit<SarRow, "rank" | "strike" | "strikeError" | "hour" | "futuresSide" | "futuresChange">[] = [];
     const charts: { symbol: string; sector: string; bars: SarBar[]; dates: string[] }[] = [];
     let missed = 0;
     let asOf: string | null = null;
@@ -585,6 +611,7 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       }
       if (chart.asOf) asOf = chart.asOf;
       const gapPercent = round(((last.close - point.sar) / last.close) * 100);
+      const range = yearRange(chart.bars);
       found.push({
         symbol: name.symbol,
         sector: name.sector,
@@ -593,6 +620,8 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
         gapPercent,
         barsInTrend: point.barsInTrend,
         side: point.side,
+        weekHigh: range?.high ?? null,
+        weekLow: range?.low ?? null,
       });
     });
     if (found.length === 0) return { ok: false, error: "No F&O chart returned enough daily bars for Parabolic SAR." };
@@ -616,13 +645,29 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
           strike: read.strike,
           strikeError: null,
           hour: null,
+          futuresSide: null,
+          futuresChange: null,
         });
       }
       return picked;
     };
 
-    const upRows = await finish(uptrend);
-    const downRows = await finish(downtrend);
+    const [futures, ranges] = await Promise.all([directionReport(), yearRangeReport()]);
+    const rangeBySymbol = new Map((ranges.ok ? ranges.rows : []).map((row) => [row.symbol, row]));
+    const futuresBySymbol = new Map((futures.ok ? futures.book : []).map((row) => [row.symbol, row.priceChange]));
+    const withFutures = (rows: SarRow[]): SarRow[] => rows.map((row) => {
+      const change = futuresBySymbol.has(row.symbol) ? futuresBySymbol.get(row.symbol) ?? null : null;
+      const quote = rangeBySymbol.get(row.symbol);
+      return {
+        ...row,
+        weekHigh: quote?.high ?? row.weekHigh,
+        weekLow: quote?.low ?? row.weekLow,
+        futuresChange: change,
+        futuresSide: futuresSide(change),
+      };
+    });
+    const upRows = withFutures(await finish(uptrend));
+    const downRows = withFutures(await finish(downtrend));
     await attachHourChecks([...upRows, ...downRows]);
     const started = startedTodayRows([...upRows, ...downRows]);
     const alerts = started.map((row) => {
@@ -643,7 +688,7 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       alerts,
       prior: await priorSessions(charts),
       month: await monthReview(charts),
-      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. The second section keeps a watchlist option only when its own NSE 1-hour premium trend started today, and it shows that option price and trend. A PE or CE uptrend means buy and hold that option for the target. A PE or CE downtrend means exit that option. Entry value is the option premium on the hourly bar where the trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The month review counts F&O stocks that closed lower than the prior session, and it scores the next session of the top 2 SAR downtrend PE picks. The two best trading days are the sessions whose PE picks gained the most on the next session. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
+      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. Each stock shows the cash 52-week high and 52-week low, and whether the last futures session closed up or down versus the prior session. The second section keeps a watchlist option only when its own NSE 1-hour premium trend started today, and it shows that option price and trend. A PE or CE uptrend means buy and hold that option for the target. A PE or CE downtrend means exit that option. Entry value is the option premium on the hourly bar where the trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The month review counts F&O stocks that closed lower than the prior session, and it scores the next session of the top 2 SAR downtrend PE picks. The two best trading days are the sessions whose PE picks gained the most on the next session. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Parabolic SAR scan failed.";

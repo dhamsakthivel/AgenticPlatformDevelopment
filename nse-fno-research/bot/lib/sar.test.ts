@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { hourlyBars, markBestDays, monthStart, optionIdentifier, optionTrendReading, parabolicSar, startedTodayRows } from "../../desk/generated/bot_lib_sar.mjs";
+import { futuresSide, hourlyBars, markBestDays, monthStart, optionIdentifier, optionTrendReading, parabolicSar, startedTodayRows, yearRange } from "../../desk/generated/bot_lib_sar.mjs";
 
 function climb() {
   const bars = [];
@@ -71,4 +71,10 @@ assert.deepEqual(markBestDays(monthDays), ["2026-12-11", "2026-12-15"]);
 assert.equal(monthDays[1].best, true);
 assert.equal(monthDays[3].best, true);
 assert.equal(monthDays[0].best, false);
+const rangeBars = [];
+for (let index = 0; index < 10; index += 1) rangeBars.push({ high: 100 + index, low: 90 - index, close: 95 });
+assert.deepEqual(yearRange(rangeBars), { high: 109, low: 81 });
+assert.equal(futuresSide(1.2), "Up");
+assert.equal(futuresSide(-0.4), "Down");
+assert.equal(futuresSide(0), "Flat");
 console.log("sar ok");
