@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NSE F&O desk</title>
+  <title>NSE F&amp;O Intelligence Research Terminal</title>
   <script>
     try {
       if (localStorage.getItem("desk-theme") === "dark") document.documentElement.dataset.theme = "dark";
+      if (localStorage.getItem("desk-sidebar") === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
     } catch {}
   </script>
   <style>
-    html, body { background: #F1F5F9; color-scheme: light; }
-    html[data-theme="dark"], html[data-theme="dark"] body { background: #0B0F19; color-scheme: dark; }
+    html, body { background: #F4F6FA; color-scheme: light; }
+    html[data-theme="dark"], html[data-theme="dark"] body { background: #0B1220; color-scheme: dark; }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/desk.css" />
 </head>
 <body>
@@ -26,17 +27,16 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <div>
           <p class="mast">NSE F&amp;O</p>
-          <h1>Research desk</h1>
+          <h1>Intelligence Research Terminal</h1>
         </div>
-        <span class="mode-badge">Research</span>
       </div>
     </div>
-    <div class="ticker" id="market-strip" aria-label="Market strip">
-      <div class="ticker-track" id="ticker"><span class="tick">Loading the market strip…</span></div>
+    <div class="ticker" id="market-strip" aria-label="Market ticker">
+      <div class="ticker-track" id="ticker"><span class="tick">Loading the market ticker…</span></div>
     </div>
     <div class="command-tools">
       <button type="button" class="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav">Boards</button>
-      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search boards and names">Search <kbd>⌘K</kbd></button>
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search stocks, boards, and research">Search <kbd>⌘K</kbd></button>
       <div class="segmented" role="group" aria-label="Theme">
         <button type="button" class="theme-choice tab" id="theme-dark" aria-pressed="false">Dark</button>
         <button type="button" class="theme-choice tab" id="theme-light" aria-pressed="true">Light</button>
@@ -46,49 +46,94 @@
         <p class="hint" style="margin:0 0 6px;">NSE cash session, India time</p>
         <p style="margin:0;">Pre-market from 09:00. Live from 09:15 to 15:30. After hours after that. Weekends are closed.</p>
         <button type="button" class="secondary ticker-pause" id="ticker-pause" aria-pressed="false">Pause strip</button>
+        <button type="button" class="secondary" id="ticker-config" aria-expanded="false" aria-controls="ticker-menu">Ticker instruments</button>
+        <div id="ticker-menu" class="ticker-menu" hidden></div>
+      </div>
+      <button type="button" class="secondary icon-btn" id="notify-toggle" aria-expanded="false" aria-controls="notify-pop" aria-label="Notifications">Alerts</button>
+      <div class="popover notify-pop" id="notify-pop" hidden>
+        <p class="hint" style="margin:0 0 6px;">Desk alerts</p>
+        <ul class="notify-list" id="notify-list"><li class="hint">No desk alerts yet.</li></ul>
+      </div>
+      <button type="button" class="secondary icon-btn" id="account-toggle" aria-expanded="false" aria-controls="account-pop">Research</button>
+      <div class="popover" id="account-pop" hidden>
+        <p style="margin:0 0 6px;"><strong>Research session</strong></p>
+        <p class="hint" style="margin:0;">This terminal reads market figures. It does not place orders.</p>
+        <p class="hint" id="data-status" style="margin:8px 0 0;">Checking the desk…</p>
       </div>
       <button type="button" class="secondary ask-toggle" id="ask-toggle" aria-expanded="false">Ask</button>
     </div>
   </header>
-    <div class="crumb-bar">
-      <ol class="crumbs" id="crumbs">
-        <li><button type="button" id="crumb-desk">Research desk</button></li>
-        <li><span id="crumb-board">Research gate</span></li>
-      </ol>
-      <p class="purpose">Read the session figures, then open a name.</p>
-    </div>
-    <p class="alarm-banner" id="alarm-banner" role="status"></p>
-    <div class="alarm-strip" id="alarm-strip">
-      <button type="button" class="secondary" id="alarm-enable">Enable reversal alarm</button>
-      <span class="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
-    </div>
-    <main class="workspace">
+  <div class="crumb-bar">
+    <ol class="crumbs" id="crumbs">
+      <li><button type="button" id="crumb-desk">Research terminal</button></li>
+      <li><span id="crumb-board">Market overview</span></li>
+    </ol>
+    <p class="purpose">Read the session figures, then open a name.</p>
+  </div>
+  <p class="alarm-banner" id="alarm-banner" role="status"></p>
+  <div class="alarm-strip" id="alarm-strip">
+    <button type="button" class="secondary" id="alarm-enable">Enable reversal alarm</button>
+    <span class="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
+  </div>
+  <main class="workspace">
     <aside>
-      <p class="rail-label">Workspace</p>
+      <div class="rail-head">
+        <p class="rail-label">Workspace</p>
+        <button type="button" class="secondary sidebar-collapse" id="sidebar-collapse" aria-pressed="false" aria-label="Collapse sidebar">⟨</button>
+      </div>
       <nav class="nav" id="desk-nav" aria-label="Desk boards">
-        <button type="button" class="secondary" id="gate" data-board="gate">Gate</button>
         <div class="nav-group">
-          <button type="button" class="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-scans">Scans</button>
-          <div class="nav-menu" id="nav-scans" hidden>
-            <button type="button" class="secondary" id="home" data-board="home">F&amp;O scan</button>
-            <button type="button" class="secondary" id="premarket" data-board="premarket">Premarket</button>
-            <button type="button" class="secondary" id="profile" data-board="profile">Profile</button>
-            <button type="button" class="secondary" id="patterns" data-board="patterns">Patterns</button>
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-overview">Overview</button>
+          <div class="nav-menu" id="nav-overview">
+            <button type="button" class="secondary" id="overview" data-board="overview" title="Market overview">Market overview</button>
+            <button type="button" class="secondary" id="pulse" data-board="pulse" title="Market pulse">Market pulse</button>
+            <button type="button" class="secondary" id="gate" data-board="gate" title="Research gate">Research gate</button>
           </div>
         </div>
         <div class="nav-group">
-          <button type="button" class="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-session">Session</button>
-          <div class="nav-menu" id="nav-session" hidden>
-            <button type="button" class="secondary" id="morning" data-board="morning">Morning</button>
-            <button type="button" class="secondary" id="direction" data-board="direction">Direction</button>
-            <button type="button" class="secondary" id="range" data-board="range">52-week</button>
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-scans">Scanners</button>
+          <div class="nav-menu" id="nav-scans">
+            <button type="button" class="secondary" id="home" data-board="home" title="F&amp;O scan">F&amp;O scan</button>
+            <button type="button" class="secondary" id="premarket" data-board="premarket" title="Premarket">Premarket</button>
+            <button type="button" class="secondary" id="screener" data-board="screener" title="Screener">Screener</button>
           </div>
         </div>
         <div class="nav-group">
-          <button type="button" class="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-market">Market</button>
-          <div class="nav-menu" id="nav-market" hidden>
-            <button type="button" class="secondary" id="sectors" data-board="sectors">Sectors</button>
-            <button type="button" class="secondary" id="growth" data-board="growth">Growth</button>
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-research">Research</button>
+          <div class="nav-menu" id="nav-research">
+            <button type="button" class="secondary" id="profile" data-board="profile" title="Stock profile">Stock profile</button>
+            <button type="button" class="secondary" id="patterns" data-board="patterns" title="Pattern detection">Pattern detection</button>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-session">Market session</button>
+          <div class="nav-menu" id="nav-session">
+            <button type="button" class="secondary" id="morning" data-board="morning" title="Morning brief">Morning brief</button>
+            <button type="button" class="secondary" id="direction" data-board="direction" title="Direction">Direction</button>
+            <button type="button" class="secondary" id="range" data-board="range" title="52-week analysis">52-week analysis</button>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-market">Market analytics</button>
+          <div class="nav-menu" id="nav-market">
+            <button type="button" class="secondary" id="sectors" data-board="sectors" title="Sector analysis">Sector analysis</button>
+            <button type="button" class="secondary" id="growth" data-board="growth" title="Growth scanner">Growth scanner</button>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-personal">Personal workspace</button>
+          <div class="nav-menu" id="nav-personal">
+            <button type="button" class="secondary" id="watchlists" data-board="watchlists" title="Watchlists">Watchlists</button>
+            <button type="button" class="secondary" id="saved" data-board="saved" title="Saved research">Saved research</button>
+            <button type="button" class="secondary" id="recent" data-board="recent" title="Recently viewed">Recently viewed</button>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button type="button" class="secondary nav-group-toggle" aria-expanded="true" aria-controls="nav-settings">Settings</button>
+          <div class="nav-menu" id="nav-settings">
+            <button type="button" class="secondary" id="preferences" data-board="preferences" title="Preferences">Preferences</button>
+            <button type="button" class="secondary" id="sources" data-board="sources" title="Data sources">Data sources</button>
+            <button type="button" class="secondary" id="settings" data-board="settings" title="Application settings">Application settings</button>
           </div>
         </div>
       </nav>
@@ -109,28 +154,45 @@
     </aside>
     <section class="board" id="board" aria-live="polite">
       <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
-      <p class="hint">Loading the research gate…</p>
+      <p class="hint">Loading the market overview…</p>
     </section>
     <aside class="rail">
       <p class="status" id="status">Checking the agent…</p>
       <form id="ask-form" class="ask">
-        <label for="question">Ask the agent</label>
+        <label for="question">Ask the research assistant</label>
+        <p class="hint" id="ask-context">Context: the open board. Source figures stay separate from the written interpretation.</p>
         <textarea id="question" placeholder="Write an NSE F&amp;O research note. Cover published results, technicals, and the trend."></textarea>
         <div class="row">
           <button type="submit" id="ask">Write the note</button>
           <button type="button" class="secondary" id="clear">New chat</button>
         </div>
-        <p class="hint">The board uses the agent tools and does not need a model sign-in. The written note does.</p>
+        <p class="hint">The board uses the agent tools and does not need a model sign-in. The written note does. The assistant does not place orders.</p>
       </form>
     </aside>
   </main>
+  <aside class="stock-drawer" id="stock-drawer" hidden aria-labelledby="stock-drawer-title">
+    <div class="stock-drawer-head">
+      <div>
+        <p class="mast">Stock detail</p>
+        <h2 id="stock-drawer-title">Name</h2>
+      </div>
+      <button type="button" class="secondary" id="stock-drawer-close">Close</button>
+    </div>
+    <div class="segmented" id="stock-drawer-tabs" role="tablist" aria-label="Stock detail"></div>
+    <div id="stock-drawer-body"></div>
+  </aside>
   <div class="scrim" id="scrim" hidden></div>
   <div class="palette" id="palette" role="dialog" aria-modal="true" aria-labelledby="palette-title" hidden>
-    <p id="palette-title" class="hint" style="margin:0 0 6px;">Go to a board or a name</p>
-    <input id="palette-input" type="search" placeholder="Type a board or symbol" autocomplete="off" />
+    <p id="palette-title" class="hint" style="margin:0 0 6px;">Search stocks, boards, and research</p>
+    <input id="palette-input" type="search" placeholder="Symbol, company, sector, or board" autocomplete="off" />
     <ul class="palette-list" id="palette-list" role="listbox"></ul>
+  </div>
+  <div class="chart-expand" id="chart-expand" hidden>
+    <button type="button" class="secondary" id="chart-expand-close">Close chart</button>
+    <div id="chart-expand-body"></div>
   </div>
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <script src="/desk.js"></script>
+  <script src="/desk-workspace.js"></script>
 </body>
 </html>

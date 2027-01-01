@@ -885,7 +885,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       board.innerHTML = `
         <div class="head">
           <div>
-            <h2 class="name">Profile</h2>
+            <h2 class="name">Stock profile</h2>
             <p class="sub">${num(sells.length + buys.length, 0)} signals · ${num(report.scanned, 0)} F&O names · ${escapeHtml(report.asOf || "time unavailable")}</p>
           </div>
           <button type="button" class="secondary" id="refresh-profile">Refresh</button>
@@ -1430,9 +1430,11 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     }
 
     async function askAgent() {
-      const symbol = symbolInput.value.trim() || "the selected underlying";
+      const symbol = window.deskDetailSymbol || symbolInput.value.trim() || "the selected underlying";
       const custom = document.querySelector("#question").value.trim();
-      const message = custom || `Write an NSE F&O research note for ${symbol}. Cover published results, technical analysis, and the overall trend.`;
+      const boardName = document.querySelector("#crumb-board")?.textContent || "the open board";
+      const context = `Context: board ${boardName}; selected name ${symbol}. Use only figures already on the desk or returned by the research tools. Separate source data, calculated metrics, and interpretation. Do not invent prices, news, or results. Do not place orders.`;
+      const message = `${custom || `Write an NSE F&O research note for ${symbol}. Cover published results, technical analysis, and the overall trend.`}\n\n${context}`;
       const note = document.querySelector("#note");
       const button = document.querySelector("#ask");
       button.disabled = true;
@@ -1874,16 +1876,25 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     const paletteInput = document.querySelector("#palette-input");
     const paletteList = document.querySelector("#palette-list");
     const boardNames = {
+      overview: "Market overview",
+      pulse: "Market pulse",
       gate: "Research gate",
       home: "F&O scan",
-      morning: "Morning",
+      screener: "Screener",
+      morning: "Morning brief",
       direction: "Direction",
       premarket: "Premarket",
-      range: "52-week",
-      patterns: "Patterns",
-      profile: "Profile",
-      sectors: "Sectors",
-      growth: "Growth",
+      range: "52-week analysis",
+      patterns: "Pattern detection",
+      profile: "Stock profile",
+      sectors: "Sector analysis",
+      growth: "Growth scanner",
+      watchlists: "Watchlists",
+      saved: "Saved research",
+      recent: "Recently viewed",
+      preferences: "Preferences",
+      sources: "Data sources",
+      settings: "Application settings",
     };
     let paletteIndex = 0;
     let paletteItems = [];
@@ -1903,6 +1914,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       syncScrim();
     }
     function paletteCatalog(query) {
+      if (typeof window.deskSearchCatalog === "function") return window.deskSearchCatalog(query);
       const text = query.trim().toUpperCase();
       const boards = Object.entries(boardNames).map(([id, label]) => ({ kind: "Board", label, run: () => document.querySelector(`#${id}`)?.click() }));
       const names = watchlist.map((label) => ({ kind: "Watchlist", label, run: () => loadSymbol(label) }));
@@ -1933,8 +1945,15 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       if (item) item.run();
       else if (paletteInput.value.trim()) loadSymbol(paletteInput.value);
     }
+    const searchKey = document.querySelector("#search-trigger kbd");
+    if (searchKey) searchKey.textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
     document.querySelector("#search-trigger").addEventListener("click", openPalette);
-    paletteInput.addEventListener("input", () => { paletteIndex = 0; paintPalette(); });
+    let paletteTimer = 0;
+    paletteInput.addEventListener("input", () => {
+      paletteIndex = 0;
+      clearTimeout(paletteTimer);
+      paletteTimer = setTimeout(paintPalette, 120);
+    });
     paletteList.addEventListener("click", (event) => {
       const button = event.target.closest("button");
       if (button) runPalette(Number(button.dataset.index));
@@ -1965,6 +1984,16 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       closeLayers();
       document.body.classList.toggle("drawer-open", open);
       document.querySelector("#menu-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        const active = document.querySelector(".nav button[data-board][aria-current='page']");
+        const group = active?.closest(".nav-group");
+        const toggle = group?.querySelector(".nav-group-toggle");
+        const menu = group?.querySelector(".nav-menu");
+        if (toggle && menu) {
+          menu.hidden = false;
+          toggle.setAttribute("aria-expanded", "true");
+        }
+      }
       syncScrim();
     });
     document.querySelector("#ask-toggle").addEventListener("click", () => {
@@ -2010,7 +2039,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       renderWatchlist();
       toast(`${name} added to the watchlist`);
     });
-    document.querySelector("#crumb-desk").addEventListener("click", () => document.querySelector("#gate")?.click());
+    document.querySelector("#crumb-desk").addEventListener("click", () => (document.querySelector("#overview") || document.querySelector("#gate"))?.click());
     board.addEventListener("click", (event) => {
       const link = event.target.closest("a[href^='#']");
       if (!link) return;
@@ -2261,19 +2290,29 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       const change = item.changePercent;
       const tone = change > 0 ? "up-text" : change < 0 ? "down-text" : "";
       const level = item.level == null ? "" : `<span>${num(item.level)}</span>`;
-      return `<span class="tick"><b>${escapeHtml(item.label)}</b>${level}<span class="${tone}">${signed(change)}%</span></span>`;
+      const points = item.change == null ? "" : `<span class="${tone}">${signed(item.change)}</span>`;
+      const stamp = item.asOf ? `<span>${escapeHtml(item.asOf)}</span>` : "";
+      return `<span class="tick"><b>${escapeHtml(item.label)}</b>${level}${points}<span class="${tone}">${signed(change)}%</span>${stamp}</span>`;
     }
-    fetch("/api/morning").then((response) => response.json()).then((report) => {
-      const rows = report.globals || [];
+    function paintTicker(rows) {
       const track = document.querySelector("#ticker");
-      if (!rows.length) {
-        track.innerHTML = `<span class="tick">Market strip unavailable</span>`;
+      const visible = typeof window.deskTickerFilter === "function" ? window.deskTickerFilter(rows) : rows;
+      if (!visible.length) {
+        track.innerHTML = `<span class="tick">Market ticker unavailable</span>`;
         return;
       }
-      const html = rows.map(tickerItem).join("");
+      const html = visible.map(tickerItem).join("");
       track.innerHTML = html + html;
+    }
+    fetch("/api/ticker").then((response) => response.json()).then((report) => {
+      window.deskTickerRows = report.rows || [];
+      paintTicker((report.rows || []).filter((row) => row.ok));
+      const status = document.querySelector("#data-status");
+      if (status) status.textContent = report.asOf ? `Ticker as of ${report.asOf}. ${report.delay || ""}` : (report.delay || "Ticker loaded.");
     }).catch(() => {
-      document.querySelector("#ticker").innerHTML = `<span class="tick">Market strip unavailable</span>`;
+      document.querySelector("#ticker").innerHTML = `<span class="tick">Market ticker unavailable</span>`;
+      const status = document.querySelector("#data-status");
+      if (status) status.textContent = "The market ticker did not load.";
     });
 
     function cellValue(cell) {
@@ -2300,6 +2339,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         return next === "asc" ? order : -order;
       });
       rows.forEach((row) => body.appendChild(row));
+      table.dispatchEvent(new Event("desk-sorted"));
     });
 
     const boardWatch = new MutationObserver(() => {
@@ -2393,4 +2433,48 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     });
     loadReversal();
     setInterval(loadReversal, 60000);
-    loadGate(false);
+    window.deskApp = {
+      board,
+      boardNames,
+      num,
+      signed,
+      rupees,
+      escapeHtml,
+      changeClass,
+      loadSymbol,
+      loadGate,
+      loadScan,
+      loadMorning,
+      loadDirection,
+      loadPremarket,
+      loadRange,
+      loadPatterns,
+      loadProfile,
+      loadSectors,
+      loadGrowth,
+      markNav,
+      paintCrumbs,
+      toast,
+      wireSymbols,
+      paintTicker,
+      getWatchlist: () => watchlist.slice(),
+      setWatchlist: (names) => {
+        watchlist = names.map((name) => String(name).toUpperCase()).slice(0, 16);
+        saveWatchlist();
+        renderWatchlist();
+      },
+      payloads: () => ({
+        scan: scanPayload,
+        morning: morningPayload,
+        direction: directionPayload,
+        premarket: premarketPayload,
+        range: rangePayload,
+        patterns: patternPayload,
+        profile: profilePayload,
+        sectors: sectorPayload,
+        growth: growthPayload,
+      }),
+    };
+    queueMicrotask(() => {
+      if (!window.deskWorkspaceReady) loadGate(false);
+    });

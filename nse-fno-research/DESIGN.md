@@ -2,9 +2,9 @@
 
 ## Moodboard brief
 
-The desk is a research workspace for one reader. The job is to open a board or an NSE name, read the session figures, and write a research note. The voice is plain and specific. Figures are research context, not an order.
+The desk is the NSE F&O Intelligence Research Terminal for one reader. The job is to open a board or an NSE name, read the session figures, and write a research note. The voice is plain and specific. Figures are research context, not an order.
 
-Visual anchors: slate chrome, white or obsidian data cards, a blue brand mark, and dense tables. Surfaces stay flat.
+Visual anchors: a navy shell (`#101827`, `#172438`, `#142033`, `#29384C`), a light research workspace (`#F4F6FA`, `#FFFFFF`, `#F8FAFC`, `#E2E8F0`), a blue brand mark, and dense tables. Surfaces stay flat. Dark theme covers the whole terminal.
 
 ## Proportion
 
@@ -16,11 +16,11 @@ Default is light. Dark uses the same roles.
 
 ### Light
 
-- App, sidebars, and header: `#F1F5F9`.
-- Cards, tables, and the note rail: `#FFFFFF`.
-- Zebra and inactive chips: `#F8FAFC`. Table header: `#F1F5F9`. Row hover: `#EFF6FF`.
-- Card border: `#CBD5E1`. Divider: `#E2E8F0`. Header rule: `1.5px solid #94A3B8`.
-- Text: `#0F172A` primary, `#334155` secondary, `#475569` muted.
+- Shell: `#101827` header, `#142033` sidebar, `#172438` raised shell, `#29384C` shell borders.
+- Workspace: `#F4F6FA`. Cards, tables, and the note rail: `#FFFFFF`. Secondary surface: `#F8FAFC`.
+- Table header: `#F8FAFC`. Row hover: `#EFF6FF`.
+- Card border and divider: `#E2E8F0`. Header rule: `1.5px solid #CBD5E1`.
+- Text: `#172033` primary, `#334155` secondary, `#64748B` muted.
 - Primary button: `#2563EB`, hover `#1D4ED8`, white text.
 - Active nav: `#DBEAFE` with `#1D4ED8` text and a `#2563EB` bar.
 - Active filter pill: `#0F172A` with white text.
@@ -30,8 +30,8 @@ Default is light. Dark uses the same roles.
 
 ### Dark
 
-- App: `#0B0F19`. Cards: `#111827`. Zebra: `#161E2E`. Header and hover: `#1E293B`.
-- Card border: `#334155`. Divider: `#1E293B`. Header rule: `#475569`.
+- Shell stays navy. Workspace: `#0B1220`. Cards: `#111827`. Zebra: `#161E2E`. Header: `#172438`. Hover: `#1E293B`.
+- Card border and divider: `#29384C`. Header rule: `#475569`.
 - Text: `#F1F5F9` primary, `#CBD5E1` secondary, `#94A3B8` muted.
 - Primary button and active filter: `#3B82F6`.
 - Active nav: `#172554` with `#93C5FD` text and a `#3B82F6` bar.
@@ -41,7 +41,7 @@ Default is light. Dark uses the same roles.
 
 ## Typography
 
-- Plus Jakarta Sans for the desk name, board titles, and body.
+- Inter for the terminal name, board titles, and body.
 - Figures, dates, percentages, and open interest use `font-variant-numeric: tabular-nums`.
 - Body is 14px with line height 1.5.
 - Notes and board prose stay within 72 characters.
@@ -49,13 +49,13 @@ Default is light. Dark uses the same roles.
 
 ## Shape and spacing
 
-- Rails and board cards: 16px radius.
-- Buttons, inputs, pills, menus, and toasts: 12px radius.
-- Bento gap: 16px.
+- Cards, tables, and metrics: 10px radius.
+- Buttons, inputs, pills, menus, and toasts: 8–12px radius.
+- Spacing follows a 4px grid. Bento gap: 16px.
 
 ## Layout
 
-- Header stays at five top-level items: brand, market strip, Search, theme, and session. Pause strip lives in the session note. Boards and Ask appear only below 1024px.
+- Header stays compact: brand and tools on the first row, market ticker on the second. Search, theme, session, alerts, and the research menu stay in the header. Pause strip and ticker instruments live in the session note. Boards and Ask appear only below 1024px.
 - Desktop from 1280px: left rail 240px with board groups and the watchlist, center board, right note rail 320px.
 - Below 1024px the board comes first, the board list opens from the side, Ask opens from the bottom, and summary cards scroll sideways.
 - Tables use sticky 11px uppercase headers in the mode’s primary text color, zebra rows, and a sticky identifier column. Long board notes fold behind “How this board is read”.

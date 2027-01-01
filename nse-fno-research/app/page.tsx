@@ -8,6 +8,7 @@ export default function DeskPage() {
     <>
       <DeskShell />
       <Script src="/desk.js" strategy="afterInteractive" />
+      <Script src="/desk-workspace.js" strategy="afterInteractive" />
     </>
   );
 }
