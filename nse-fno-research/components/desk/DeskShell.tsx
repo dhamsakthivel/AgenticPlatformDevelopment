@@ -81,6 +81,7 @@ export function DeskShell() {
                 <button type="button" className="secondary" id="home" data-board="home" title="F&amp;O scan">F&amp;O scan</button>
                 <button type="button" className="secondary" id="premarket" data-board="premarket" title="Premarket">Premarket</button>
                 <button type="button" className="secondary" id="screener" data-board="screener" title="Screener">Screener</button>
+                <button type="button" className="secondary" id="sar" data-board="sar" title="Parabolic SAR">Parabolic SAR</button>
               </div>
             </div>
             <div className="nav-group">

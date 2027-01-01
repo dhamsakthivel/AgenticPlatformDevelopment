@@ -106,6 +106,15 @@ async function runPatterns() {
   });
 }
 
+async function runSar() {
+  return once("sar", async () => {
+    const sar = await loadModule("bot/lib/sar.ts");
+    const report = await sar.sarReport();
+    if (report.ok) await writeCache("sar", { ...report, savedAt: new Date().toISOString() });
+    return report;
+  });
+}
+
 async function runGrowth() {
   return once("growth", async () => {
     const growth = await loadModule("bot/lib/growth.ts");
@@ -223,6 +232,9 @@ export async function handleDesk(request, agent) {
     }
     if (request.method === "GET" && url.pathname === "/api/profile") {
       return cachedBoard(request, "profile", "PROFILE_SIGNAL_RULE", "bot/lib/profilesignal.ts", runProfileSignal, (saved) => profileSignalStale(saved));
+    }
+    if (request.method === "GET" && url.pathname === "/api/sar") {
+      return cachedBoard(request, "sar", "SAR_RULE", "bot/lib/sar.ts", runSar, (saved) => rangeStale(saved));
     }
     if (request.method === "GET" && url.pathname === "/api/growth") {
       return cachedBoard(request, "growth", "GROWTH_RULE", "bot/lib/growth.ts", runGrowth, (saved) => rangeStale(saved));

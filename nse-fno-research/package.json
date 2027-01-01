@@ -13,7 +13,8 @@
     "candleentry:test": "node --experimental-strip-types bot/lib/candleentry.test.ts",
     "optionbuy:test": "node --experimental-strip-types bot/lib/optionbuy.test.ts",
     "reversal:test": "node --experimental-strip-types bot/lib/reversal.test.ts",
-    "profilesignal:test": "node --experimental-strip-types bot/lib/profilesignal.test.ts"
+    "profilesignal:test": "node --experimental-strip-types bot/lib/profilesignal.test.ts",
+    "sar:test": "node scripts/build-libs.mjs && node bot/lib/sar.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",

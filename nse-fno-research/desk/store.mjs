@@ -18,6 +18,7 @@ const files = {
   sectors: path.join(cacheDir, "sectors-latest.json"),
   direction: path.join(cacheDir, "direction-latest.json"),
   profile: path.join(cacheDir, "profile-latest.json"),
+  sar: path.join(cacheDir, "sar-latest.json"),
 };
 
 function readJson(file) {

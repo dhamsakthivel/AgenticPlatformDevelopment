@@ -461,6 +461,61 @@ export async function optionChainFor(target: ChainTarget): Promise<OptionChain |
   }
 }
 
+export type OptionBook = {
+  ok: true;
+  symbol: string;
+  expiry: string;
+  nextExpiry: string | null;
+  underlying: number | null;
+  rows: BuyQuote[];
+  nextRows: BuyQuote[] | null;
+};
+
+export async function optionBookFor(symbol: string): Promise<OptionBook | { ok: false; symbol: string; error: string }> {
+  const ticker = symbol.replace(/\.NS$/i, "").trim().toUpperCase();
+  if (!ticker) return { ok: false, symbol, error: "No NSE symbol for the option chain." };
+  try {
+    let cookie = await nseSession();
+    const loadInfo = async () => nseGet(`/option-chain-contract-info?symbol=${encodeURIComponent(ticker)}`, cookie);
+    let info: unknown;
+    try {
+      info = await loadInfo();
+    } catch {
+      session = undefined;
+      cookie = await nseSession(true);
+      info = await loadInfo();
+    }
+    const expiries = strings(record(info)?.expiryDates);
+    if (expiries.length === 0) return { ok: false, symbol: ticker, error: `NSE lists no option expiries for ${ticker}.` };
+    const expiry = expiries[0];
+    const loaded = await loadBook("Equity", ticker, expiry, cookie);
+    if (!loaded) return { ok: false, symbol: ticker, error: `NSE returned no option book for ${ticker} ${expiry}.` };
+    const nextExpiry = expiries[1] ?? null;
+    let nextRows: BuyQuote[] | null = null;
+    const daysLeft = daysToExpiry(expiry);
+    if (daysLeft !== null && daysLeft <= 7 && nextExpiry) {
+      try {
+        const next = await loadBook("Equity", ticker, nextExpiry, cookie);
+        nextRows = next?.totals.book ?? null;
+      } catch {
+        nextRows = null;
+      }
+    }
+    return {
+      ok: true,
+      symbol: ticker,
+      expiry,
+      nextExpiry,
+      underlying: loaded.underlying,
+      rows: loaded.totals.book,
+      nextRows,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "NSE option chain request failed.";
+    return { ok: false, symbol: ticker, error: message };
+  }
+}
+
 const SCAN_INDEXES = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"]);
 
 export type OiPattern = "call-loaded" | "put-loaded";

@@ -27,7 +27,7 @@
   const shorts = {
     overview: "OV", pulse: "PU", gate: "GT", home: "FO", premarket: "PM", screener: "SC",
     profile: "PR", patterns: "PT", morning: "MB", direction: "DR", range: "52",
-    sectors: "SE", growth: "GR", watchlists: "WL", saved: "SV", recent: "RC",
+    sectors: "SE", growth: "GR", sar: "SA", watchlists: "WL", saved: "SV", recent: "RC",
     preferences: "PF", sources: "DS", settings: "ST",
   };
   document.querySelectorAll(".nav button[data-board]").forEach((button) => {
