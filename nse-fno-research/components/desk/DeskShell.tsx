@@ -4,19 +4,25 @@ export function DeskShell() {
       <a className="skip" href="#board">Skip to the board</a>
       <header className="command">
         <div className="brand">
-          <p className="mast">NSE F&amp;O</p>
-          <h1>Research desk</h1>
+          <div className="brand-row">
+            <span className="brand-mark" aria-hidden="true"></span>
+            <div>
+              <p className="mast">NSE F&amp;O</p>
+              <h1>Research desk</h1>
+            </div>
+            <span className="mode-badge">Research</span>
+          </div>
         </div>
         <div className="ticker" id="market-strip" aria-label="Market strip">
           <div className="ticker-track" id="ticker"><span className="tick">Loading the market strip…</span></div>
         </div>
         <div className="command-tools">
           <button type="button" className="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav">Boards</button>
-          <button type="button" className="search-trigger" id="search-trigger">Search <kbd>⌘K</kbd> <kbd>/</kbd></button>
+          <button type="button" className="search-trigger" id="search-trigger" aria-label="Search boards and names">Search <kbd>⌘K</kbd></button>
           <button type="button" className="secondary ticker-pause" id="ticker-pause" aria-pressed="false">Pause strip</button>
           <div className="segmented" role="group" aria-label="Theme">
-            <button type="button" className="theme-choice" id="theme-dark" aria-pressed="true">Dark</button>
-            <button type="button" className="theme-choice" id="theme-light" aria-pressed="false">Light</button>
+            <button type="button" className="theme-choice" id="theme-dark" aria-pressed="false">Dark</button>
+            <button type="button" className="theme-choice" id="theme-light" aria-pressed="true">Light</button>
           </div>
           <button type="button" className="market-badge closed" id="market-status" aria-expanded="false" aria-controls="market-pop">Market</button>
           <div className="popover" id="market-pop" hidden>
@@ -26,33 +32,6 @@ export function DeskShell() {
           <button type="button" className="secondary ask-toggle" id="ask-toggle" aria-expanded="false">Ask</button>
         </div>
       </header>
-      <nav className="nav" id="desk-nav" aria-label="Desk boards">
-        <button type="button" className="secondary" id="gate" data-board="gate">Gate</button>
-        <div className="nav-group">
-          <button type="button" className="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-scans">Scans</button>
-          <div className="nav-menu" id="nav-scans" hidden>
-            <button type="button" className="secondary" id="home" data-board="home">F&amp;O scan</button>
-            <button type="button" className="secondary" id="premarket" data-board="premarket">Premarket</button>
-            <button type="button" className="secondary" id="profile" data-board="profile">Profile</button>
-            <button type="button" className="secondary" id="patterns" data-board="patterns">Patterns</button>
-          </div>
-        </div>
-        <div className="nav-group">
-          <button type="button" className="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-session">Session</button>
-          <div className="nav-menu" id="nav-session" hidden>
-            <button type="button" className="secondary" id="morning" data-board="morning">Morning</button>
-            <button type="button" className="secondary" id="direction" data-board="direction">Direction</button>
-            <button type="button" className="secondary" id="range" data-board="range">52-week</button>
-          </div>
-        </div>
-        <div className="nav-group">
-          <button type="button" className="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-market">Market</button>
-          <div className="nav-menu" id="nav-market" hidden>
-            <button type="button" className="secondary" id="sectors" data-board="sectors">Sectors</button>
-            <button type="button" className="secondary" id="growth" data-board="growth">Growth</button>
-          </div>
-        </div>
-      </nav>
       <div className="crumb-bar">
         <ol className="crumbs" id="crumbs">
           <li><button type="button" id="crumb-desk">Research desk</button></li>
@@ -67,6 +46,34 @@ export function DeskShell() {
       </div>
       <main className="workspace">
         <aside>
+          <p className="rail-label">Workspace</p>
+          <nav className="nav" id="desk-nav" aria-label="Desk boards">
+            <button type="button" className="secondary" id="gate" data-board="gate">Gate</button>
+            <div className="nav-group">
+              <button type="button" className="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-scans">Scans</button>
+              <div className="nav-menu" id="nav-scans" hidden>
+                <button type="button" className="secondary" id="home" data-board="home">F&amp;O scan</button>
+                <button type="button" className="secondary" id="premarket" data-board="premarket">Premarket</button>
+                <button type="button" className="secondary" id="profile" data-board="profile">Profile</button>
+                <button type="button" className="secondary" id="patterns" data-board="patterns">Patterns</button>
+              </div>
+            </div>
+            <div className="nav-group">
+              <button type="button" className="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-session">Session</button>
+              <div className="nav-menu" id="nav-session" hidden>
+                <button type="button" className="secondary" id="morning" data-board="morning">Morning</button>
+                <button type="button" className="secondary" id="direction" data-board="direction">Direction</button>
+                <button type="button" className="secondary" id="range" data-board="range">52-week</button>
+              </div>
+            </div>
+            <div className="nav-group">
+              <button type="button" className="secondary nav-group-toggle" aria-expanded="false" aria-controls="nav-market">Market</button>
+              <div className="nav-menu" id="nav-market" hidden>
+                <button type="button" className="secondary" id="sectors" data-board="sectors">Sectors</button>
+                <button type="button" className="secondary" id="growth" data-board="growth">Growth</button>
+              </div>
+            </div>
+          </nav>
           <form id="symbol-form">
             <label htmlFor="symbol">Underlying</label>
             <div className="row">

@@ -511,9 +511,9 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <button type="button" class="secondary" id="refresh-gate">Refresh</button>
         </div>
         <div class="bento">
-          <div class="metric wide"><span>Sessions</span><b>${escapeHtml(labels.join(" · ") || "Last three")}</b><span>Futures direction uses these closes</span></div>
-          <div class="metric"><span>New shorts</span><b>${num(gate.shorts.length, 0)}</b><span>At least two sessions</span></div>
-          <div class="metric"><span>New longs</span><b>${num(gate.longs.length, 0)}</b><span>At least two sessions</span></div>
+          <div class="metric wide tint-peri"><span>Sessions</span><b>${escapeHtml(labels.join(" · ") || "Last three")}</b><span>Futures direction uses these closes</span></div>
+          <div class="metric tint-blush"><span>New shorts</span><b class="down-text">${num(gate.shorts.length, 0)}</b><span>At least two sessions</span></div>
+          <div class="metric tint-mint"><span>New longs</span><b class="up-text">${num(gate.longs.length, 0)}</b><span>At least two sessions</span></div>
         </div>
         ${extremeBlocks(rangeReport, report)}
         <h2>Top 3 new shorts</h2>
@@ -1755,16 +1755,16 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     document.querySelector("#direction").addEventListener("click", () => loadDirection(false));
     document.querySelector("#premarket").addEventListener("click", () => loadPremarket(false));
     function paintThemeToggle() {
-      const light = document.documentElement.dataset.theme === "light";
-      document.querySelector("#theme-dark")?.setAttribute("aria-pressed", light ? "false" : "true");
-      document.querySelector("#theme-light")?.setAttribute("aria-pressed", light ? "true" : "false");
+      const dark = document.documentElement.dataset.theme === "dark";
+      document.querySelector("#theme-dark")?.setAttribute("aria-pressed", dark ? "true" : "false");
+      document.querySelector("#theme-light")?.setAttribute("aria-pressed", dark ? "false" : "true");
     }
     function setTheme(next) {
-      if (next === "light") document.documentElement.dataset.theme = "light";
+      if (next === "dark") document.documentElement.dataset.theme = "dark";
       else delete document.documentElement.dataset.theme;
       try { localStorage.setItem("desk-theme", next); } catch {}
       paintThemeToggle();
-      toast(next === "light" ? "Light theme" : "Dark theme");
+      toast(next === "dark" ? "Dark theme" : "Light theme");
     }
     document.querySelector("#theme-dark")?.addEventListener("click", () => setTheme("dark"));
     document.querySelector("#theme-light")?.addEventListener("click", () => setTheme("light"));
@@ -1776,12 +1776,21 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     document.querySelector("#growth").addEventListener("click", () => loadGrowth(false));
 
     const navButtons = [...document.querySelectorAll(".nav button[data-board]")];
+    function desktopNav() {
+      return window.matchMedia("(min-width: 1024px)").matches;
+    }
     function closeNavMenus() {
+      if (desktopNav()) {
+        document.querySelectorAll(".nav-menu").forEach((menu) => { menu.hidden = false; });
+        document.querySelectorAll(".nav-group-toggle").forEach((button) => button.setAttribute("aria-expanded", "true"));
+        return;
+      }
       document.querySelectorAll(".nav-menu").forEach((menu) => { menu.hidden = true; });
       document.querySelectorAll(".nav-group-toggle").forEach((button) => button.setAttribute("aria-expanded", "false"));
     }
     document.querySelectorAll(".nav-group-toggle").forEach((toggle) => {
       toggle.addEventListener("click", () => {
+        if (desktopNav()) return;
         const menu = document.getElementById(toggle.getAttribute("aria-controls") || "");
         const open = toggle.getAttribute("aria-expanded") !== "true";
         closeNavMenus();
@@ -1791,6 +1800,8 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         }
       });
     });
+    closeNavMenus();
+    window.addEventListener("resize", () => closeNavMenus());
     document.addEventListener("click", (event) => {
       if (!event.target.closest(".nav-group")) closeNavMenus();
     });
@@ -1956,7 +1967,8 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       syncScrim();
       if (open) document.querySelector("#question")?.focus();
     });
-    document.querySelector("#desk-nav").addEventListener("click", () => {
+    document.querySelector("#desk-nav").addEventListener("click", (event) => {
+      if (event.target.closest(".nav-group-toggle")) return;
       if (document.body.classList.contains("drawer-open")) closeLayers();
     });
     document.querySelector("#market-status").addEventListener("click", (event) => {

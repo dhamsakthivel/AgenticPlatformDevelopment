@@ -2,10 +2,10 @@
 @import "./desk.css";
 
 @theme {
-  --font-display: Fraunces, "Iowan Old Style", Georgia, serif;
-  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
-  --color-canvas: #0c1422;
-  --color-panel: #141c2c;
-  --color-ink: #f4efe6;
-  --color-accent: #c9a15b;
+  --font-display: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  --color-canvas: #f4f6fa;
+  --color-panel: #ffffff;
+  --color-ink: #0f172a;
+  --color-accent: #2563eb;
 }
