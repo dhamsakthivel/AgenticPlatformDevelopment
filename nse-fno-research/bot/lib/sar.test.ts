@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { hourlyBars, optionIdentifier, parabolicSar } from "../../desk/generated/bot_lib_sar.mjs";
+import { hourlyBars, optionIdentifier, parabolicSar, startedTodayRows } from "../../desk/generated/bot_lib_sar.mjs";
 
 function climb() {
   const bars = [];
@@ -42,4 +42,13 @@ assert.equal(hours[0].low, 30.5);
 const hourDown = parabolicSar(hours);
 assert.ok(hourDown);
 assert.equal(hourDown.side, "down");
+
+const started = startedTodayRows([
+  { rank: 1, symbol: "AAA", sector: "Test", price: 100, sar: 90, gapPercent: 10, barsInTrend: 4, side: "up", strike: { side: "call", expiry: "25-Jan-2027", enterStrike: 100, enterPremium: 12, exitStrike: 90, exitPremium: 8, reason: "" }, strikeError: null, hour: { identifier: "x", side: "up", sar: 11, price: 14, bars: 7, barsInTrend: 3, downtrend: false, alert: true, startedToday: true, entryValue: 12.5, exitValue: 11, detail: "" } },
+  { rank: 2, symbol: "BBB", sector: "Test", price: 80, sar: 90, gapPercent: -12, barsInTrend: 5, side: "down", strike: { side: "put", expiry: "25-Jan-2027", enterStrike: 80, enterPremium: 9, exitStrike: 90, exitPremium: 11, reason: "" }, strikeError: null, hour: { identifier: "y", side: "down", sar: 10, price: 8, bars: 7, barsInTrend: 7, downtrend: true, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: "" } },
+]);
+assert.equal(started.length, 1);
+assert.equal(started[0].symbol, "AAA");
+assert.equal(started[0].hour.entryValue, 12.5);
+assert.equal(started[0].hour.exitValue, 11);
 console.log("sar ok");

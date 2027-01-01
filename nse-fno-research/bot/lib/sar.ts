@@ -8,11 +8,10 @@ import { suggestOptionBuy, type BuyQuote } from "./optionbuy.js";
 import { historyStrike, loadBhavcopy, optionClose, type HistoryResult, type HistoryStrike } from "./sarhistory.js";
 import { dailyBars } from "./stage2.js";
 
-export const SAR_RULE = 4;
+export const SAR_RULE = 5;
 const STEP = 0.02;
 const MAX_AF = 0.2;
-const TOP = 12;
-const FRESH_OPTION_BARS = 2;
+const TOP = 3;
 
 export type SarBar = { high: number; low: number; close: number };
 
@@ -43,6 +42,9 @@ export type SarHour = {
   barsInTrend: number | null;
   downtrend: boolean;
   alert: boolean;
+  startedToday: boolean;
+  entryValue: number | null;
+  exitValue: number | null;
   detail: string;
 };
 
@@ -89,7 +91,7 @@ export type SarReport = {
   missed: number;
   uptrend: SarRow[];
   downtrend: SarRow[];
-  waiting: SarRow[];
+  started: SarRow[];
   alerts: string[];
   prior: SarPrior[];
   note: string;
@@ -240,15 +242,15 @@ export function hourlyBars(ticks: { time: number; price: number }[]): SarBar[] {
 async function hourRead(symbol: string, strike: SarStrike): Promise<SarHour> {
   const label = `${strike.side === "call" ? "Call" : "Put"} ${strike.enterStrike}`;
   if (strike.enterStrike === null) {
-    return { identifier: "", side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, detail: `${label} has no enter strike for the 1-hour check.` };
+    return { identifier: "", side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: `${label} has no enter strike for the 1-hour check.` };
   }
   const identifier = optionIdentifier(symbol, strike.expiry, strike.side, strike.enterStrike);
   if (!identifier) {
-    return { identifier: "", side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, detail: `${label} expiry could not be read for the 1-hour chart.` };
+    return { identifier: "", side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: `${label} expiry could not be read for the 1-hour chart.` };
   }
   const chart = await optionIntraday(identifier);
   if ("error" in chart) {
-    return { identifier, side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, detail: chart.error };
+    return { identifier, side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: chart.error };
   }
   const bars = hourlyBars(chart.ticks);
   const point = parabolicSar(bars);
@@ -263,11 +265,17 @@ async function hourRead(symbol: string, strike: SarStrike): Promise<SarHour> {
       barsInTrend: null,
       downtrend: false,
       alert: false,
+      startedToday: false,
+      entryValue: null,
+      exitValue: null,
       detail: `${label} has ${bars.length} hourly bars. The 1-hour SAR needs 5.`,
     };
   }
   const downtrend = point.side === "down" && last.close < point.sar;
-  const fresh = downtrend && point.barsInTrend <= FRESH_OPTION_BARS;
+  const expected = strike.side === "call" ? "up" : "down";
+  const startedToday = point.side === expected && point.barsInTrend < bars.length;
+  const startBar = bars[bars.length - point.barsInTrend];
+  const entryValue = startedToday && startBar ? round(startBar.close) : null;
   return {
     identifier,
     side: point.side,
@@ -276,13 +284,20 @@ async function hourRead(symbol: string, strike: SarStrike): Promise<SarHour> {
     bars: bars.length,
     barsInTrend: point.barsInTrend,
     downtrend,
-    alert: fresh,
-    detail: fresh
-      ? `${label} 1-hour downtrend started ${point.barsInTrend} bar${point.barsInTrend === 1 ? "" : "s"} ago. Last ${round(last.close)}, SAR ${point.sar}.`
-      : downtrend
-        ? `${label} is in a 1-hour downtrend that started ${point.barsInTrend} bars ago. Last ${round(last.close)}, SAR ${point.sar}.`
-        : `${label} 1-hour SAR is ${point.side}. Last ${round(last.close)}, SAR ${point.sar}.`,
+    alert: startedToday,
+    startedToday,
+    entryValue,
+    exitValue: startedToday ? point.sar : null,
+    detail: startedToday
+      ? `${label} 1-hour ${point.side === "up" ? "uptrend" : "downtrend"} started today. Entry ${entryValue}. Exit ${point.sar} when the trend vanishes.`
+      : `${label} 1-hour ${point.side === "up" ? "uptrend" : "downtrend"} was already in place at the open. Last ${round(last.close)}, SAR ${point.sar}.`,
   };
+}
+
+export function startedTodayRows(rows: SarRow[]): SarRow[] {
+  return rows
+    .filter((row) => row.hour?.startedToday && row.strike)
+    .map((row, index) => ({ ...row, rank: index + 1 }));
 }
 
 export async function attachHourChecks(rows: SarRow[]): Promise<string[]> {
@@ -294,8 +309,9 @@ export async function attachHourChecks(rows: SarRow[]): Promise<string[]> {
     }
     row.hour = await hourRead(row.symbol, row.strike);
     if (row.hour.alert) {
-      const option = row.strike.side === "call" ? "CE" : "PE";
-      alerts.push(`${row.symbol} put ${row.strike.enterStrike} 1-hour downtrend just started. The stock daily downtrend also just started.`);
+      const option = row.strike.side === "call" ? "Call" : "Put";
+      const trend = row.hour.side === "up" ? "uptrend" : "downtrend";
+      alerts.push(`${row.symbol} ${option} ${row.strike.enterStrike} 1-hour ${trend} started today. Entry ${row.hour.entryValue}. Exit ${row.hour.exitValue} when the trend vanishes.`);
     }
   });
   return alerts;
@@ -359,8 +375,8 @@ async function priorSessions(
     }
     const pick = (side: "up" | "down") => {
       const rows = ranked
-        .filter((row) => row.side === side && row.barsInTrend === 1)
-        .sort((left, right) => left.gapPercent - right.gapPercent);
+        .filter((row) => row.side === side)
+        .sort((left, right) => (side === "up" ? right.gapPercent - left.gapPercent : left.gapPercent - right.gapPercent));
       const picked: SarHistoryRow[] = [];
       for (const row of rows) {
         if (picked.length >= TOP) break;
@@ -370,7 +386,7 @@ async function priorSessions(
       }
       return picked;
     };
-    const uptrend: SarHistoryRow[] = [];
+    const uptrend = pick("up");
     const downtrend = pick("down");
     const scored = [...uptrend, ...downtrend].filter((row) => row.result);
     const withTrend = scored.filter((row) => (row.result?.directionMovePercent ?? 0) > 0).length;
@@ -458,14 +474,12 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
     });
     if (found.length === 0) return { ok: false, error: "No F&O chart returned enough daily bars for Parabolic SAR." };
 
-    const freshDown = found
-      .filter((row) => row.side === "down" && row.price < row.sar && row.barsInTrend === 1)
-      .sort((left, right) => left.gapPercent - right.gapPercent);
-    const downtrend = freshDown.length > 0
-      ? freshDown
-      : found
-        .filter((row) => row.side === "down" && row.price < row.sar && row.barsInTrend === 2)
-        .sort((left, right) => left.gapPercent - right.gapPercent);
+    const uptrend = found
+      .filter((row) => row.side === "up" && row.price > row.sar)
+      .sort((left, right) => right.gapPercent - left.gapPercent || right.barsInTrend - left.barsInTrend);
+    const downtrend = found
+      .filter((row) => row.side === "down" && row.price < row.sar)
+      .sort((left, right) => left.gapPercent - right.gapPercent || right.barsInTrend - left.barsInTrend);
 
     const finish = async (rows: typeof downtrend): Promise<SarRow[]> => {
       const picked: SarRow[] = [];
@@ -484,13 +498,15 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       return picked;
     };
 
-    const freshRows = await finish(downtrend);
-    await attachHourChecks(freshRows);
-    const downRows = freshRows;
-    const waiting: SarRow[] = [];
-    const alerts = downRows
-      .filter((row) => row.hour?.alert && row.strike)
-      .map((row) => `${row.symbol} put ${row.strike?.enterStrike} 1-hour downtrend just started. The stock daily downtrend also just started.`);
+    const upRows = await finish(uptrend);
+    const downRows = await finish(downtrend);
+    await attachHourChecks([...upRows, ...downRows]);
+    const started = startedTodayRows([...upRows, ...downRows]);
+    const alerts = started.map((row) => {
+      const option = row.strike?.side === "call" ? "Call" : "Put";
+      const trend = row.hour?.side === "up" ? "uptrend" : "downtrend";
+      return `${row.symbol} ${option} ${row.strike?.enterStrike} 1-hour ${trend} started today. Entry ${row.hour?.entryValue}. Exit ${row.hour?.exitValue} when the trend vanishes.`;
+    });
     return {
       ok: true,
       ruleVersion: SAR_RULE,
@@ -498,14 +514,12 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       asOf,
       scanned: found.length,
       missed,
-      uptrend: [],
-      downtrend: downRows.map((row, index) => ({ ...row, rank: index + 1 })),
-      waiting: waiting.map((row, index) => ({ ...row, rank: index + 1 })),
+      uptrend: upRows,
+      downtrend: downRows,
+      started,
       alerts,
       prior: await priorSessions(charts),
-      note: freshDown.length > 0
-        ? "This board keeps only stocks whose daily Parabolic SAR downtrend started on the latest session. Older downtrends and uptrends are left off. Each row checks the matching put on the NSE 1-hour chart. An alert is raised when that put's 1-hour downtrend started in the last 2 hourly bars. The enter strike is the put-buy strike. The exit strike is the listed strike nearest the current SAR. The prior two sessions replay stocks whose daily downtrend started on that session. The 1-hour option start cannot be replayed from the daily bhavcopy. This is research context, not an order."
-        : "No F&O stock started a daily Parabolic SAR downtrend on the latest session, so this board uses stocks whose downtrend started on the previous session. An alert is raised when the matching put's 1-hour downtrend started in the last 2 hourly bars. This is research context, not an order.",
+      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. The second section keeps a watchlist option only when its NSE 1-hour SAR uptrend or downtrend started today. Entry value is the option premium on the hourly bar where that trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Parabolic SAR scan failed.";

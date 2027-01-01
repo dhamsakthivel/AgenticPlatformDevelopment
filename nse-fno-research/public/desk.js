@@ -1751,13 +1751,12 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       const hour = row.hour;
       if (!hour) return "";
       if (!hour.side) return `<div class="hint">${escapeHtml(hour.detail || "1-hour chart unavailable")}</div>`;
-      const label = hour.alert ? "1h downtrend just started" : hour.downtrend ? "1h downtrend, not new" : "1h uptrend";
-      const tone = hour.alert || hour.downtrend ? "down-text" : "up-text";
-      const started = hour.barsInTrend ? ` · ${num(hour.barsInTrend, 0)} bars` : "";
-      return `<div class="${tone}">${escapeHtml(label)}${started} · last ${num(hour.price)} · SAR ${num(hour.sar)}</div>`;
+      const label = hour.startedToday ? `1h ${hour.side === "up" ? "uptrend" : "downtrend"} started today` : `1h ${hour.side === "up" ? "uptrend" : "downtrend"}`;
+      const tone = hour.side === "up" ? "up-text" : "down-text";
+      return `<div class="${tone}">${escapeHtml(label)} · last ${num(hour.price)} · SAR ${num(hour.sar)}</div>`;
     }
     function sarRows(rows, empty) {
-      if (!rows || rows.length === 0) return `<tr><td colspan="9">${escapeHtml(empty)}</td></tr>`;
+      if (!rows || rows.length === 0) return `<tr><td colspan="8">${escapeHtml(empty)}</td></tr>`;
       return rows.map((row) => `
         <tr>
           <td>${num(row.rank, 0)}</td>
@@ -1765,7 +1764,6 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <td>${num(row.price)}</td>
           <td>${num(row.sar)}</td>
           <td class="${row.side === "up" ? "up-text" : "down-text"}">${signed(row.gapPercent, 2)}%</td>
-          <td>${num(row.barsInTrend, 0)}</td>
           ${sarStrike(row)}
         </tr>`).join("");
     }
@@ -1780,17 +1778,49 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <button type="button" class="secondary" id="refresh-sar">Refresh</button>
         </div>
         <p class="hint">${escapeHtml(report.note || "")}</p>
-        <div id="sar-alerts">${(report.alerts || []).length ? (report.alerts || []).map((item) => `<p>${escapeHtml(item)}</p>`).join("") : `<p>No matching put has a 1-hour downtrend that just started.</p>`}</div>
-        <h3>Fresh downtrend</h3>
+        <div id="sar-alerts">${(report.alerts || []).length ? (report.alerts || []).map((item) => `<p>${escapeHtml(item)}</p>`).join("") : `<p>No watchlist option started a 1-hour trend today.</p>`}</div>
+        <h3>Watchlist · Top 3 uptrend</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Bars</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
-            <tbody>${sarRows(report.downtrend, "No stock started a daily downtrend on this session.")}</tbody>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
+            <tbody>${sarRows(report.uptrend, "No uptrend cleared the SAR scan.")}</tbody>
+          </table>
+        </div>
+        <h3>Watchlist · Top 3 downtrend</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
+            <tbody>${sarRows(report.downtrend, "No downtrend cleared the SAR scan.")}</tbody>
+          </table>
+        </div>
+        <h3>Option trend started today</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Option</th><th>1h trend</th><th>Entry value</th><th>Exit value</th><th>Expiry</th></tr></thead>
+            <tbody>${sarStartedRows(report.started)}</tbody>
           </table>
         </div>
         ${(report.prior || []).map((day) => sarPrior(day)).join("")}`;
       board.querySelector("#refresh-sar")?.addEventListener("click", () => loadSar(true));
       wireSymbols();
+    }
+    function sarStartedRows(rows) {
+      if (!rows || rows.length === 0) return `<tr><td colspan="7">No watchlist option started a 1-hour uptrend or downtrend today.</td></tr>`;
+      return rows.map((row) => {
+        const strike = row.strike || {};
+        const hour = row.hour || {};
+        const side = strike.side === "call" ? "Call" : "Put";
+        const trend = hour.side === "up" ? "Uptrend" : "Downtrend";
+        return `<tr>
+          <td>${num(row.rank, 0)}</td>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")}</div></td>
+          <td><b>${escapeHtml(side)} ${num(strike.enterStrike, 0)}</b><div class="hint">Last ${num(hour.price)}</div></td>
+          <td class="${hour.side === "up" ? "up-text" : "down-text"}">${escapeHtml(trend)}</td>
+          <td>${num(hour.entryValue)}</td>
+          <td>${num(hour.exitValue)}<div class="hint">When the trend vanishes</div></td>
+          <td>${escapeHtml(strike.expiry || "—")}</td>
+        </tr>`;
+      }).join("");
     }
     function sarPriorRows(rows, empty) {
       if (!rows || rows.length === 0) return `<tr><td colspan="6">${escapeHtml(empty)}</td></tr>`;
@@ -1815,11 +1845,18 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       return `
         <h3>Session ${escapeHtml(day.session || "")}</h3>
         <p>${escapeHtml(day.summary || "")}</p>
-        <h3>Fresh downtrend</h3>
+        <h3>Top 3 uptrend</h3>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Rank</th><th>Symbol</th><th>Close</th><th>Enter</th><th>With SAR</th><th>Option result</th></tr></thead>
-            <tbody>${sarPriorRows(day.downtrend, "No stock started a daily downtrend on that session.")}</tbody>
+            <tbody>${sarPriorRows(day.uptrend, "No uptrend cleared that session.")}</tbody>
+          </table>
+        </div>
+        <h3>Top 3 downtrend</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Close</th><th>Enter</th><th>With SAR</th><th>Option result</th></tr></thead>
+            <tbody>${sarPriorRows(day.downtrend, "No downtrend cleared that session.")}</tbody>
           </table>
         </div>`;
     }
@@ -1853,7 +1890,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         const payload = await response.json();
         if (!response.ok || payload.ok === false) return;
         if (sarPayload) {
-          sarPayload = { ...sarPayload, alerts: payload.alerts, uptrend: payload.uptrend, downtrend: payload.downtrend, waiting: payload.waiting };
+          sarPayload = { ...sarPayload, alerts: payload.alerts, uptrend: payload.uptrend, downtrend: payload.downtrend, started: payload.started };
           if (document.querySelector("#refresh-sar")) paintSar(sarPayload);
         }
         announceSarAlerts(payload.alerts || []);
