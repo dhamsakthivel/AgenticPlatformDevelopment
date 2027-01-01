@@ -4,7 +4,7 @@
 
 The desk is the NSE F&O Intelligence Research Terminal for one reader. The job is to open a board or an NSE name, read the session figures, and write a research note. The voice is plain and specific. Figures are research context, not an order.
 
-Visual anchors: a navy shell (`#101827`, `#172438`, `#142033`, `#29384C`), a light research workspace (`#F4F6FA`, `#FFFFFF`, `#F8FAFC`, `#E2E8F0`), a blue brand mark, and dense tables. Surfaces stay flat. Dark theme covers the whole terminal.
+Visual anchors: semantic tokens in `app/tokens.css` (`--background`, `--card`, `--muted`, `--border`, `--primary`, `--destructive`) mapped into Tailwind. The navy shell and light research workspace stay. Surfaces stay flat. Dark theme covers the whole terminal through `[data-theme="dark"]` and `.dark`.
 
 ## Proportion
 
@@ -20,7 +20,7 @@ Default is light. Dark uses the same roles.
 - Workspace: `#F4F6FA`. Cards, tables, and the note rail: `#FFFFFF`. Secondary surface: `#F8FAFC`.
 - Table header: `#F8FAFC`. Row hover: `#EFF6FF`.
 - Card border and divider: `#E2E8F0`. Header rule: `1.5px solid #CBD5E1`.
-- Text: `#172033` primary, `#334155` secondary, `#64748B` muted.
+- Text: `#172033` primary, `#334155` secondary, `#4B5C70` muted.
 - Primary button: `#2563EB`, hover `#1D4ED8`, white text.
 - Active nav: `#DBEAFE` with `#1D4ED8` text and a `#2563EB` bar.
 - Active filter pill: `#0F172A` with white text.
@@ -33,7 +33,7 @@ Default is light. Dark uses the same roles.
 - Shell stays navy. Workspace: `#0B1220`. Cards: `#111827`. Zebra: `#161E2E`. Header: `#172438`. Hover: `#1E293B`.
 - Card border and divider: `#29384C`. Header rule: `#475569`.
 - Text: `#F1F5F9` primary, `#CBD5E1` secondary, `#94A3B8` muted.
-- Primary button and active filter: `#3B82F6`.
+- Primary button and active filter: `#2563EB`, with white text. Focus rings use `#3B82F6`.
 - Active nav: `#172554` with `#93C5FD` text and a `#3B82F6` bar.
 - Bearish pill: `#FCA5A5` on `#450A0A`. Delta `#F87171`.
 - Bullish pill: `#86EFAC` on `#052E16`. Delta `#4ADE80`.

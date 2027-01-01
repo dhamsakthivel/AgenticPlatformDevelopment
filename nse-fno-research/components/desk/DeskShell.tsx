@@ -1,3 +1,5 @@
+import { Icon } from "./Icon";
+
 export function DeskShell() {
   return (
     <>
@@ -16,30 +18,30 @@ export function DeskShell() {
           <div className="ticker-track" id="ticker"><span className="tick">Loading the market ticker…</span></div>
         </div>
         <div className="command-tools">
-          <button type="button" className="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav">Boards</button>
-          <button type="button" className="search-trigger" id="search-trigger" aria-label="Search stocks, boards, and research">Search <kbd>⌘K</kbd></button>
+          <button type="button" className="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav"><Icon name="menu" />Boards</button>
+          <button type="button" className="search-trigger" id="search-trigger" aria-label="Search stocks, boards, and research"><Icon name="search" />Search <kbd>⌘K</kbd></button>
           <div className="segmented" role="group" aria-label="Theme">
             <button type="button" className="theme-choice tab" id="theme-dark" aria-pressed="false">Dark</button>
             <button type="button" className="theme-choice tab" id="theme-light" aria-pressed="true">Light</button>
           </div>
           <button type="button" className="market-badge closed" id="market-status" aria-expanded="false" aria-controls="market-pop">Market</button>
           <div className="popover" id="market-pop" hidden>
-            <p className="hint" style={{ margin: "0 0 6px" }}>NSE cash session, India time</p>
-            <p style={{ margin: 0 }}>Pre-market from 09:00. Live from 09:15 to 15:30. After hours after that. Weekends are closed.</p>
+            <p className="hint pop-lead">NSE cash session, India time</p>
+            <p className="pop-copy">Pre-market from 09:00. Live from 09:15 to 15:30. After hours after that. Weekends are closed.</p>
             <button type="button" className="secondary ticker-pause" id="ticker-pause" aria-pressed="false">Pause strip</button>
             <button type="button" className="secondary" id="ticker-config" aria-expanded="false" aria-controls="ticker-menu">Ticker instruments</button>
             <div id="ticker-menu" className="ticker-menu" hidden></div>
           </div>
-          <button type="button" className="secondary icon-btn" id="notify-toggle" aria-expanded="false" aria-controls="notify-pop" aria-label="Notifications">Alerts</button>
+          <button type="button" className="secondary icon-btn" id="notify-toggle" aria-expanded="false" aria-controls="notify-pop" aria-label="Notifications"><Icon name="bell" />Alerts</button>
           <div className="popover notify-pop" id="notify-pop" hidden>
-            <p className="hint" style={{ margin: "0 0 6px" }}>Desk alerts</p>
+            <p className="hint pop-lead">Desk alerts</p>
             <ul className="notify-list" id="notify-list"><li className="hint">No desk alerts yet.</li></ul>
           </div>
           <button type="button" className="secondary icon-btn" id="account-toggle" aria-expanded="false" aria-controls="account-pop">Research</button>
           <div className="popover" id="account-pop" hidden>
-            <p style={{ margin: "0 0 6px" }}><strong>Research session</strong></p>
-            <p className="hint" style={{ margin: 0 }}>This terminal reads market figures. It does not place orders.</p>
-            <p className="hint" id="data-status" style={{ margin: "8px 0 0" }}>Checking the desk…</p>
+            <p className="pop-lead"><strong>Research session</strong></p>
+            <p className="hint pop-copy">This terminal reads market figures. It does not place orders.</p>
+            <p className="hint stack-gap" id="data-status">Checking the desk…</p>
           </div>
           <button type="button" className="secondary ask-toggle" id="ask-toggle" aria-expanded="false">Ask</button>
         </div>
@@ -60,7 +62,7 @@ export function DeskShell() {
         <aside>
           <div className="rail-head">
             <p className="rail-label">Workspace</p>
-            <button type="button" className="secondary sidebar-collapse" id="sidebar-collapse" aria-pressed="false" aria-label="Collapse sidebar">⟨</button>
+            <button type="button" className="secondary sidebar-collapse" id="sidebar-collapse" aria-pressed="false" aria-label="Collapse sidebar"><Icon name="chevron-left" /></button>
           </div>
           <nav className="nav" id="desk-nav" aria-label="Desk boards">
             <div className="nav-group">
@@ -129,9 +131,9 @@ export function DeskShell() {
             </div>
             <p className="hint cta-note">Research context, not an order.</p>
           </form>
-          <p className="hint" style={{ marginTop: 12 }}>Watchlist</p>
+          <p className="hint stack-gap">Watchlist</p>
           <div className="chips" id="chips"></div>
-          <button type="button" className="link" id="watch-add" style={{ marginTop: 8 }}>Add the loaded name</button>
+          <button type="button" className="link watch-add" id="watch-add">Add the loaded name</button>
         </aside>
         <section className="board" id="board" aria-live="polite">
           <div className="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -164,8 +166,8 @@ export function DeskShell() {
       </aside>
       <div className="scrim" id="scrim" hidden></div>
       <div className="palette" id="palette" role="dialog" aria-modal="true" aria-labelledby="palette-title" hidden>
-        <p id="palette-title" className="hint" style={{ margin: "0 0 6px" }}>Search stocks, boards, and research</p>
-        <input id="palette-input" type="search" placeholder="Symbol, company, sector, or board" autoComplete="off" />
+        <p id="palette-title" className="hint pop-lead">Search stocks, boards, and research</p>
+        <input id="palette-input" type="search" placeholder="Symbol, company, sector, or board" autoComplete="off" aria-label="Search stocks, boards, and research" />
         <ul className="palette-list" id="palette-list" role="listbox"></ul>
       </div>
       <div className="chart-expand" id="chart-expand" hidden>

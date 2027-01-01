@@ -1,11 +1,31 @@
 @import "tailwindcss";
+@import "./tokens.css";
 @import "./desk.css";
 
-@theme {
+@theme inline {
   --font-display: "Inter", "Segoe UI", sans-serif;
   --font-sans: "Inter", "Segoe UI", sans-serif;
-  --color-canvas: #f4f6fa;
-  --color-panel: #ffffff;
-  --color-ink: #172033;
-  --color-accent: #2563eb;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-ring: var(--ring);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius-lg);
 }

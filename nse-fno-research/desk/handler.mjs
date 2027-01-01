@@ -172,14 +172,14 @@ export async function handleDesk(request, agent) {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
       });
     }
-    if (request.method === "GET" && (url.pathname === "/desk.js" || url.pathname === "/desk-workspace.js" || url.pathname === "/desk.css")) {
-      const file = url.pathname === "/desk.css"
-        ? path.join(here, "..", "app", "desk.css")
+    if (request.method === "GET" && (url.pathname === "/desk.js" || url.pathname === "/desk-workspace.js" || url.pathname === "/desk.css" || url.pathname === "/tokens.css")) {
+      const file = url.pathname === "/desk.css" || url.pathname === "/tokens.css"
+        ? path.join(here, "..", "app", url.pathname.slice(1))
         : path.join(here, "..", "public", url.pathname.slice(1));
       if (!existsSync(file)) return json(404, { ok: false, error: "Not found." });
       return new Response(readFileSync(file), {
         headers: {
-          "content-type": url.pathname === "/desk.css" ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
+          "content-type": url.pathname.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
           "cache-control": "no-store",
         },
       });
