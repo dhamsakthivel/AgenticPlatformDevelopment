@@ -1757,12 +1757,15 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       return `<div class="${tone}">Option ${num(hour.price)} · ${escapeHtml(label)}${escapeHtml(reading)}</div>`;
     }
     function sarRows(rows, empty) {
-      if (!rows || rows.length === 0) return `<tr><td colspan="8">${escapeHtml(empty)}</td></tr>`;
+      if (!rows || rows.length === 0) return `<tr><td colspan="11">${escapeHtml(empty)}</td></tr>`;
       return rows.map((row) => `
         <tr>
           <td>${num(row.rank, 0)}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")}</div></td>
           <td>${num(row.price)}</td>
+          <td>${num(row.weekHigh)}</td>
+          <td>${num(row.weekLow)}</td>
+          <td class="${row.futuresSide === "Up" ? "up-text" : row.futuresSide === "Down" ? "down-text" : ""}">${escapeHtml(row.futuresSide || "—")}<div class="hint">${row.futuresChange === null || row.futuresChange === undefined ? "" : `${signed(row.futuresChange, 2)}%`}</div></td>
           <td>${num(row.sar)}</td>
           <td class="${row.side === "up" ? "up-text" : "down-text"}">${signed(row.gapPercent, 2)}%</td>
           ${sarStrike(row)}
@@ -1783,21 +1786,21 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         <h3>Watchlist · Top 3 uptrend</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>52w high</th><th>52w low</th><th>Futures</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
             <tbody>${sarRows(report.uptrend, "No uptrend cleared the SAR scan.")}</tbody>
           </table>
         </div>
         <h3>Watchlist · Top 3 downtrend</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>52w high</th><th>52w low</th><th>Futures</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
             <tbody>${sarRows(report.downtrend, "No downtrend cleared the SAR scan.")}</tbody>
           </table>
         </div>
         <h3>Option trend started today</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Option</th><th>Option price</th><th>1h trend</th><th>Reading</th><th>Entry value</th><th>Exit value</th><th>Expiry</th></tr></thead>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>52w high</th><th>52w low</th><th>Futures</th><th>Option</th><th>Option price</th><th>1h trend</th><th>Reading</th><th>Entry value</th><th>Exit value</th><th>Expiry</th></tr></thead>
             <tbody>${sarStartedRows(report.started)}</tbody>
           </table>
         </div>
@@ -1807,7 +1810,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       wireSymbols();
     }
     function sarStartedRows(rows) {
-      if (!rows || rows.length === 0) return `<tr><td colspan="9">No watchlist option started a 1-hour uptrend or downtrend today.</td></tr>`;
+      if (!rows || rows.length === 0) return `<tr><td colspan="12">No watchlist option started a 1-hour uptrend or downtrend today.</td></tr>`;
       return rows.map((row) => {
         const strike = row.strike || {};
         const hour = row.hour || {};
@@ -1817,6 +1820,9 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         return `<tr>
           <td>${num(row.rank, 0)}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")}</div></td>
+          <td>${num(row.weekHigh)}</td>
+          <td>${num(row.weekLow)}</td>
+          <td class="${row.futuresSide === "Up" ? "up-text" : row.futuresSide === "Down" ? "down-text" : ""}">${escapeHtml(row.futuresSide || "—")}<div class="hint">${row.futuresChange === null || row.futuresChange === undefined ? "" : `${signed(row.futuresChange, 2)}%`}</div></td>
           <td><b>${escapeHtml(side)} ${num(strike.enterStrike, 0)}</b></td>
           <td>${num(hour.price)}</td>
           <td class="${hour.side === "up" ? "up-text" : "down-text"}">${escapeHtml(trend)}</td>
