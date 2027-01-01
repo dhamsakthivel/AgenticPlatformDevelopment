@@ -41,9 +41,9 @@ Default is light. Dark uses the same roles.
 
 ## Typography
 
-- Inter for the terminal name, board titles, and body.
+- IBM Plex Sans for the terminal name, board titles, and body. IBM Plex Mono for figures.
 - Figures, dates, percentages, and open interest use `font-variant-numeric: tabular-nums`.
-- Body is 14px with line height 1.5.
+- Body is 14px with line height 1.5. Metric values are 18px so the figure leads the label.
 - Notes and board prose stay within 72 characters.
 - The desk chrome is `dir="ltr"`. A right-to-left span, if one appears, sets `dir="rtl"` on that span only.
 
@@ -56,6 +56,7 @@ Default is light. Dark uses the same roles.
 ## Layout
 
 - Header stays compact: brand and tools on the first row, market ticker on the second. Search, theme, session, alerts, and the research menu stay in the header. Pause strip and ticker instruments live in the session note. Boards and Ask appear only below 1024px.
+- The reversal cards stay visible. The alarm rule folds behind “How the reversal alarm is read”.
 - Desktop from 1280px: left rail 240px with board groups and the watchlist, center board, right note rail 320px.
 - Below 1024px the board comes first, the board list opens from the side, Ask opens from the bottom, and summary cards scroll sideways.
 - Tables use sticky 12px uppercase headers in a strong column color: `#0B1220` in light mode and `#FFFFFF` in dark mode. Rows use zebra striping and a sticky identifier column. Long board notes fold behind “How this board is read”.
@@ -69,7 +70,8 @@ Default is light. Dark uses the same roles.
 
 ## Motion
 
-- Transitions use transform and opacity, about 160–200ms, with no overshoot.
+- Transitions use transform and opacity, about 160–200ms, with ease-out `cubic-bezier(0.23, 1, 0.32, 1)` and no overshoot.
+- A pressed button scales to 0.97. Coarse pointers get 44px targets on the main controls.
 - The market strip pauses when the reader pauses it, and when the tab is hidden.
 - Reduced motion turns off the strip, skeleton shine, board stagger, and drawer slides.
 

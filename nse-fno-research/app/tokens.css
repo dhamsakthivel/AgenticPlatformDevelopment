@@ -113,9 +113,10 @@
   --down-bg: var(--negative-muted);
   --range: var(--muted-foreground);
   --range-bg: var(--flat-pill-bg);
-  --mono: "Inter", "Segoe UI", sans-serif;
-  --sans: "Inter", "Segoe UI", sans-serif;
-  --display: "Inter", "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", "Segoe UI", monospace;
+  --sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --display: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 html[data-theme="dark"],

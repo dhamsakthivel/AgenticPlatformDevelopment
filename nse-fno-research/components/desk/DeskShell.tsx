@@ -51,12 +51,14 @@ export function DeskShell() {
           <li><button type="button" id="crumb-desk">Research terminal</button></li>
           <li><span id="crumb-board">Market overview</span></li>
         </ol>
-        <p className="purpose">Read the session figures, then open a name.</p>
       </div>
       <p className="alarm-banner" id="alarm-banner" role="status"></p>
       <div className="alarm-strip" id="alarm-strip">
         <button type="button" className="secondary" id="alarm-enable">Enable reversal alarm</button>
-        <span className="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
+        <details className="alarm-note">
+          <summary>How the reversal alarm is read</summary>
+          <span className="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
+        </details>
       </div>
       <main className="workspace">
         <aside>
