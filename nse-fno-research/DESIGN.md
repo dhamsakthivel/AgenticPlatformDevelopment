@@ -58,7 +58,7 @@ Default is light. Dark uses the same roles.
 - Header stays at five top-level items: brand, market strip, Search, theme, and session. Pause strip lives in the session note. Boards and Ask appear only below 1024px.
 - Desktop from 1280px: left rail 240px with board groups and the watchlist, center board, right note rail 320px.
 - Below 1024px the board comes first, the board list opens from the side, Ask opens from the bottom, and summary cards scroll sideways.
-- Tables use sticky 11px uppercase headers, zebra rows, and a sticky identifier column. Long board notes fold behind “How this board is read”.
+- Tables use sticky 11px uppercase headers in the mode’s primary text color, zebra rows, and a sticky identifier column. Long board notes fold behind “How this board is read”.
 - Check 375px, 768px, 1280px, and 1440px for overflow and clipped headings.
 
 ## Calls to action

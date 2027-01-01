@@ -385,7 +385,7 @@
       font-size: 11px;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: var(--text-muted);
+      color: var(--text-primary);
       font-weight: 600;
       cursor: pointer;
       border-bottom: 1.5px solid var(--border-thead);
@@ -461,7 +461,9 @@
     .scan-pane .table-wrap { max-height: 62vh; border: 0; border-radius: 0; background: transparent; }
     .scan-pane table { margin-top: 0; background: transparent; }
     .scan-pane th, .scan-pane td { padding: 8px 8px; }
-    .scan-pane td.rank, .scan-pane th.rank { text-align: right; color: var(--text-muted); width: 28px; }
+    .scan-pane td.rank, .scan-pane th.rank { text-align: right; width: 28px; }
+    .scan-pane td.rank { color: var(--text-muted); }
+    .scan-pane th.rank { color: var(--text-primary); }
     .volume-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-top: 8px; }
     .jumps { display: flex; flex-wrap: wrap; gap: 0; margin-top: 12px; border-bottom: 1px solid var(--border-divider); }
     .jumps a {
