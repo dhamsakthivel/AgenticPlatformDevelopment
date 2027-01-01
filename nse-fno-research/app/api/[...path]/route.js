@@ -1,3 +1,4 @@
+import { requireIdentity } from "../../../cursor/identity.ts";
 import { handleDesk } from "../../../desk/handler.mjs";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,21 @@ function publishedAgent() {
   };
 }
 
+async function guard(request) {
+  const path = new URL(request.url).pathname;
+  if (path !== "/api/session" && path !== "/api/stream") return null;
+  const identity = await requireIdentity(request);
+  return identity instanceof Response ? identity : null;
+}
+
 export async function GET(request) {
+  const denied = await guard(request);
+  if (denied) return denied;
   return handleDesk(request, publishedAgent());
 }
 
 export async function POST(request) {
+  const denied = await guard(request);
+  if (denied) return denied;
   return handleDesk(request, publishedAgent());
 }
