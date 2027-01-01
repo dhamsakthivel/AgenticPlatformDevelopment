@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { hourlyBars, optionIdentifier, optionTrendReading, parabolicSar, startedTodayRows } from "../../desk/generated/bot_lib_sar.mjs";
+import { hourlyBars, markBestDays, monthStart, optionIdentifier, optionTrendReading, parabolicSar, startedTodayRows } from "../../desk/generated/bot_lib_sar.mjs";
 
 function climb() {
   const bars = [];
@@ -60,4 +60,15 @@ assert.equal(started[1].hour.price, 9.5);
 assert.equal(started[1].hour.reading, "Buy and hold the PE for target");
 assert.equal(started[0].hour.entryValue, 12.5);
 assert.equal(started[0].hour.exitValue, 11);
+assert.equal(monthStart("2027-01-01"), "2026-12-01");
+const monthDays = [
+  { session: "2026-12-10", downside: 80, downtrend: 40, picks: [], peFollowPercent: 4, best: false },
+  { session: "2026-12-11", downside: 120, downtrend: 50, picks: [], peFollowPercent: 12, best: false },
+  { session: "2026-12-12", downside: 90, downtrend: 44, picks: [], peFollowPercent: -3, best: false },
+  { session: "2026-12-15", downside: 70, downtrend: 30, picks: [], peFollowPercent: 12, best: false },
+];
+assert.deepEqual(markBestDays(monthDays), ["2026-12-11", "2026-12-15"]);
+assert.equal(monthDays[1].best, true);
+assert.equal(monthDays[3].best, true);
+assert.equal(monthDays[0].best, false);
 console.log("sar ok");
