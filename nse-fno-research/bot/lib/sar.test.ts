@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { hourlyBars, optionIdentifier, parabolicSar, startedTodayRows } from "../../desk/generated/bot_lib_sar.mjs";
+import { hourlyBars, optionIdentifier, optionTrendReading, parabolicSar, startedTodayRows } from "../../desk/generated/bot_lib_sar.mjs";
 
 function climb() {
   const bars = [];
@@ -43,12 +43,21 @@ const hourDown = parabolicSar(hours);
 assert.ok(hourDown);
 assert.equal(hourDown.side, "down");
 
+assert.equal(optionTrendReading("put", "up"), "Buy and hold the PE for target");
+assert.equal(optionTrendReading("put", "down"), "Exit the PE");
+assert.equal(optionTrendReading("call", "up"), "Buy and hold the CE for target");
+assert.equal(optionTrendReading("call", "down"), "Exit the CE");
+
 const started = startedTodayRows([
-  { rank: 1, symbol: "AAA", sector: "Test", price: 100, sar: 90, gapPercent: 10, barsInTrend: 4, side: "up", strike: { side: "call", expiry: "25-Jan-2027", enterStrike: 100, enterPremium: 12, exitStrike: 90, exitPremium: 8, reason: "" }, strikeError: null, hour: { identifier: "x", side: "up", sar: 11, price: 14, bars: 7, barsInTrend: 3, downtrend: false, alert: true, startedToday: true, entryValue: 12.5, exitValue: 11, detail: "" } },
-  { rank: 2, symbol: "BBB", sector: "Test", price: 80, sar: 90, gapPercent: -12, barsInTrend: 5, side: "down", strike: { side: "put", expiry: "25-Jan-2027", enterStrike: 80, enterPremium: 9, exitStrike: 90, exitPremium: 11, reason: "" }, strikeError: null, hour: { identifier: "y", side: "down", sar: 10, price: 8, bars: 7, barsInTrend: 7, downtrend: true, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: "" } },
+  { rank: 1, symbol: "AAA", sector: "Test", price: 100, sar: 90, gapPercent: 10, barsInTrend: 4, side: "up", strike: { side: "call", expiry: "25-Jan-2027", enterStrike: 100, enterPremium: 12, exitStrike: 90, exitPremium: 8, reason: "" }, strikeError: null, hour: { identifier: "x", side: "up", sar: 11, price: 14, bars: 7, barsInTrend: 3, downtrend: false, alert: true, startedToday: true, entryValue: 12.5, exitValue: 11, reading: "Buy and hold the CE for target", detail: "" } },
+  { rank: 2, symbol: "BBB", sector: "Test", price: 80, sar: 90, gapPercent: -12, barsInTrend: 5, side: "down", strike: { side: "put", expiry: "25-Jan-2027", enterStrike: 80, enterPremium: 9, exitStrike: 90, exitPremium: 11, reason: "" }, strikeError: null, hour: { identifier: "y", side: "up", sar: 7, price: 9.5, bars: 7, barsInTrend: 2, downtrend: false, alert: true, startedToday: true, entryValue: 8.2, exitValue: 7, reading: "Buy and hold the PE for target", detail: "" } },
+  { rank: 3, symbol: "CCC", sector: "Test", price: 70, sar: 80, gapPercent: -14, barsInTrend: 6, side: "down", strike: { side: "put", expiry: "25-Jan-2027", enterStrike: 70, enterPremium: 6, exitStrike: 80, exitPremium: 9, reason: "" }, strikeError: null, hour: { identifier: "z", side: "down", sar: 10, price: 8, bars: 7, barsInTrend: 7, downtrend: true, alert: false, startedToday: false, entryValue: null, exitValue: null, reading: "Exit the PE", detail: "" } },
 ]);
-assert.equal(started.length, 1);
+assert.equal(started.length, 2);
 assert.equal(started[0].symbol, "AAA");
+assert.equal(started[1].symbol, "BBB");
+assert.equal(started[1].hour.price, 9.5);
+assert.equal(started[1].hour.reading, "Buy and hold the PE for target");
 assert.equal(started[0].hour.entryValue, 12.5);
 assert.equal(started[0].hour.exitValue, 11);
 console.log("sar ok");

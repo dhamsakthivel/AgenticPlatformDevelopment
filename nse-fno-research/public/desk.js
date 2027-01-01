@@ -1753,7 +1753,8 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       if (!hour.side) return `<div class="hint">${escapeHtml(hour.detail || "1-hour chart unavailable")}</div>`;
       const label = hour.startedToday ? `1h ${hour.side === "up" ? "uptrend" : "downtrend"} started today` : `1h ${hour.side === "up" ? "uptrend" : "downtrend"}`;
       const tone = hour.side === "up" ? "up-text" : "down-text";
-      return `<div class="${tone}">${escapeHtml(label)} · last ${num(hour.price)} · SAR ${num(hour.sar)}</div>`;
+      const reading = hour.reading ? ` · ${hour.reading}` : "";
+      return `<div class="${tone}">Option ${num(hour.price)} · ${escapeHtml(label)}${escapeHtml(reading)}</div>`;
     }
     function sarRows(rows, empty) {
       if (!rows || rows.length === 0) return `<tr><td colspan="8">${escapeHtml(empty)}</td></tr>`;
@@ -1796,7 +1797,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         <h3>Option trend started today</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Symbol</th><th>Option</th><th>1h trend</th><th>Entry value</th><th>Exit value</th><th>Expiry</th></tr></thead>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Option</th><th>Option price</th><th>1h trend</th><th>Reading</th><th>Entry value</th><th>Exit value</th><th>Expiry</th></tr></thead>
             <tbody>${sarStartedRows(report.started)}</tbody>
           </table>
         </div>
@@ -1805,17 +1806,20 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       wireSymbols();
     }
     function sarStartedRows(rows) {
-      if (!rows || rows.length === 0) return `<tr><td colspan="7">No watchlist option started a 1-hour uptrend or downtrend today.</td></tr>`;
+      if (!rows || rows.length === 0) return `<tr><td colspan="9">No watchlist option started a 1-hour uptrend or downtrend today.</td></tr>`;
       return rows.map((row) => {
         const strike = row.strike || {};
         const hour = row.hour || {};
-        const side = strike.side === "call" ? "Call" : "Put";
+        const side = strike.side === "call" ? "CE" : "PE";
         const trend = hour.side === "up" ? "Uptrend" : "Downtrend";
+        const reading = hour.reading || (hour.side === "up" ? `Buy and hold the ${side} for target` : `Exit the ${side}`);
         return `<tr>
           <td>${num(row.rank, 0)}</td>
           <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")}</div></td>
-          <td><b>${escapeHtml(side)} ${num(strike.enterStrike, 0)}</b><div class="hint">Last ${num(hour.price)}</div></td>
+          <td><b>${escapeHtml(side)} ${num(strike.enterStrike, 0)}</b></td>
+          <td>${num(hour.price)}</td>
           <td class="${hour.side === "up" ? "up-text" : "down-text"}">${escapeHtml(trend)}</td>
+          <td>${escapeHtml(reading)}</td>
           <td>${num(hour.entryValue)}</td>
           <td>${num(hour.exitValue)}<div class="hint">When the trend vanishes</div></td>
           <td>${escapeHtml(strike.expiry || "—")}</td>

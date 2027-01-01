@@ -128,7 +128,7 @@ async function runSarHour() {
     const alerts = started.map((row) => {
       const option = row.strike.side === "call" ? "Call" : "Put";
       const trend = row.hour.side === "up" ? "uptrend" : "downtrend";
-      return `${row.symbol} ${option} ${row.strike.enterStrike} 1-hour ${trend} started today. Entry ${row.hour.entryValue}. Exit ${row.hour.exitValue} when the trend vanishes.`;
+      return `${row.symbol} ${option} ${row.strike.enterStrike} price ${row.hour.price} 1-hour ${trend} started today. ${row.hour.reading}. Entry ${row.hour.entryValue}. Exit ${row.hour.exitValue} when the trend vanishes.`;
     });
     const next = { ...report, alerts, uptrend, downtrend, started, hourAt: new Date().toISOString() };
     await writeCache("sar", next);
