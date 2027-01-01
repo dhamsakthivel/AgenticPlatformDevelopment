@@ -21,6 +21,7 @@ reversed.push({ high: 120, low: 110, close: 112 });
 const down = parabolicSar(reversed);
 assert.ok(down);
 assert.equal(down.side, "down");
+assert.equal(down.barsInTrend, 1);
 assert.ok(down.sar > 112);
 
 assert.equal(parabolicSar(climb().slice(0, 3)), null);
