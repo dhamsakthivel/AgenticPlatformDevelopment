@@ -4,14 +4,18 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>NSE F&O desk</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script>
     try {
       if (localStorage.getItem("desk-theme") === "dark") document.documentElement.dataset.theme = "dark";
     } catch {}
   </script>
+  <style>
+    html, body { background: #F1F5F9; color-scheme: light; }
+    html[data-theme="dark"], html[data-theme="dark"] body { background: #0B0F19; color-scheme: dark; }
+  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/desk.css" />
 </head>
 <body>
