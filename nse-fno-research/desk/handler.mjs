@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "./load.mjs";
 import { listArchive, readArchive, readCache, seedArchive, writeArchive, writeCache } from "./store.mjs";
+import { tickerReport } from "./ticker.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(here, "public");
@@ -171,20 +172,24 @@ export async function handleDesk(request, agent) {
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
       });
     }
-    if (request.method === "GET" && (url.pathname === "/desk.js" || url.pathname === "/desk.css")) {
-      const file = url.pathname === "/desk.js"
-        ? path.join(here, "..", "public", "desk.js")
-        : path.join(here, "..", "app", "desk.css");
+    if (request.method === "GET" && (url.pathname === "/desk.js" || url.pathname === "/desk-workspace.js" || url.pathname === "/desk.css")) {
+      const file = url.pathname === "/desk.css"
+        ? path.join(here, "..", "app", "desk.css")
+        : path.join(here, "..", "public", url.pathname.slice(1));
       if (!existsSync(file)) return json(404, { ok: false, error: "Not found." });
       return new Response(readFileSync(file), {
         headers: {
-          "content-type": url.pathname === "/desk.js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8",
+          "content-type": url.pathname === "/desk.css" ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8",
           "cache-control": "no-store",
         },
       });
     }
     if (request.method === "GET" && url.pathname === "/api/health") {
       return json(200, { ok: true });
+    }
+    if (request.method === "GET" && url.pathname === "/api/ticker") {
+      const report = await tickerReport();
+      return json(report.ok ? 200 : 502, report);
     }
     if (request.method === "GET" && url.pathname === "/api/reversal") {
       const reversal = await loadModule("bot/lib/reversal.ts");
