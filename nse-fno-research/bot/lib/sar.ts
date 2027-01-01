@@ -8,7 +8,7 @@ import { suggestOptionBuy, type BuyQuote } from "./optionbuy.js";
 import { historyStrike, loadBhavcopy, optionClose, type HistoryResult, type HistoryStrike } from "./sarhistory.js";
 import { dailyBars } from "./stage2.js";
 
-export const SAR_RULE = 6;
+export const SAR_RULE = 7;
 const STEP = 0.02;
 const MAX_AF = 0.2;
 const TOP = 3;
@@ -83,6 +83,31 @@ export type SarPrior = {
   summary: string;
 };
 
+export type SarMonthPick = {
+  symbol: string;
+  strike: number;
+  premium: number;
+  nextStockPercent: number | null;
+  nextPePercent: number | null;
+};
+
+export type SarMonthDay = {
+  session: string;
+  downside: number;
+  downtrend: number;
+  picks: SarMonthPick[];
+  peFollowPercent: number | null;
+  best: boolean;
+};
+
+export type SarMonth = {
+  from: string;
+  to: string;
+  days: SarMonthDay[];
+  best: string[];
+  summary: string;
+};
+
 export type SarReport = {
   ok: true;
   ruleVersion: number;
@@ -95,6 +120,7 @@ export type SarReport = {
   started: SarRow[];
   alerts: string[];
   prior: SarPrior[];
+  month: SarMonth;
   note: string;
 };
 
@@ -328,6 +354,104 @@ async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<voi
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
+export function monthStart(latest: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(latest);
+  if (!match) return latest;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 2, Number(match[3])));
+  return date.toISOString().slice(0, 10);
+}
+
+export function markBestDays(days: SarMonthDay[]): string[] {
+  const ranked = days
+    .filter((day) => day.peFollowPercent !== null)
+    .sort((left, right) => (right.peFollowPercent ?? 0) - (left.peFollowPercent ?? 0) || right.downside - left.downside);
+  const best = ranked.slice(0, 2).map((day) => day.session);
+  for (const day of days) day.best = best.includes(day.session);
+  return best;
+}
+
+function barOn(chart: { bars: SarBar[]; dates: string[] }, session: string): { bar: SarBar; index: number } | null {
+  const index = chart.dates.indexOf(session);
+  if (index < 0) return null;
+  return { bar: chart.bars[index], index };
+}
+
+async function monthReview(
+  charts: { symbol: string; sector: string; bars: SarBar[]; dates: string[] }[],
+): Promise<SarMonth> {
+  const counts = new Map<string, number>();
+  for (const chart of charts) {
+    const last = chart.dates[chart.dates.length - 1];
+    if (last) counts.set(last, (counts.get(last) ?? 0) + 1);
+  }
+  const latest = [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0] ?? "";
+  const calendar = charts.find((chart) => chart.dates[chart.dates.length - 1] === latest)?.dates.filter(Boolean) ?? [];
+  const from = monthStart(latest);
+  const sessions = calendar.filter((session) => session >= from && session <= latest);
+  const days: SarMonthDay[] = [];
+  for (let index = 0; index < sessions.length; index += 1) {
+    const session = sessions[index];
+    const next = sessions[index + 1] ?? null;
+    let downside = 0;
+    const ranked: { symbol: string; sar: number; gapPercent: number }[] = [];
+    for (const chart of charts) {
+      const here = barOn(chart, session);
+      if (!here || here.index < 1) continue;
+      const prior = chart.bars[here.index - 1];
+      if (prior && here.bar.close < prior.close) downside += 1;
+      const bars = chart.bars.slice(0, here.index + 1);
+      if (bars.length < 30) continue;
+      const point = parabolicSar(bars);
+      if (!point || point.side !== "down" || !(here.bar.close < point.sar)) continue;
+      ranked.push({
+        symbol: chart.symbol,
+        sar: point.sar,
+        gapPercent: round(((here.bar.close - point.sar) / here.bar.close) * 100),
+      });
+    }
+    ranked.sort((left, right) => left.gapPercent - right.gapPercent);
+    const book = await loadBhavcopy(session);
+    const nextBook = next ? await loadBhavcopy(next) : null;
+    const picks: SarMonthPick[] = [];
+    for (const row of ranked) {
+      if (picks.length >= 2) break;
+      const strike = book ? historyStrike(book, row.symbol, "down", row.sar) : null;
+      if (!strike) continue;
+      const chart = charts.find((item) => item.symbol === row.symbol);
+      const later = next && chart ? barOn(chart, next) : null;
+      const here = chart ? barOn(chart, session) : null;
+      const nextPe = nextBook ? optionClose(nextBook, row.symbol, strike) : null;
+      picks.push({
+        symbol: row.symbol,
+        strike: strike.enterStrike,
+        premium: strike.enterPremium,
+        nextStockPercent: later && here && here.bar.close > 0 ? round(((later.bar.close - here.bar.close) / here.bar.close) * 100) : null,
+        nextPePercent: nextPe !== null && strike.enterPremium > 0 ? round(((nextPe - strike.enterPremium) / strike.enterPremium) * 100) : null,
+      });
+    }
+    const peMoves = picks.map((pick) => pick.nextPePercent).filter((value): value is number => value !== null);
+    days.push({
+      session,
+      downside,
+      downtrend: ranked.length,
+      picks,
+      peFollowPercent: peMoves.length ? round(peMoves.reduce((sum, value) => sum + value, 0) / peMoves.length) : null,
+      best: false,
+    });
+  }
+  const best = markBestDays(days);
+  const bestDays = best.map((session) => days.find((day) => day.session === session)).filter((day): day is SarMonthDay => Boolean(day));
+  return {
+    from: sessions[0] ?? from,
+    to: latest,
+    days,
+    best,
+    summary: bestDays.length
+      ? `Best PE days: ${bestDays.map((day) => `${day.session} (${day.downside} stocks moved down, next-session PE ${day.peFollowPercent !== null && day.peFollowPercent > 0 ? "+" : ""}${day.peFollowPercent}%)`).join("; ")}.`
+      : "No later session is available yet to score the PE follow-through.",
+  };
+}
+
 function sliceThrough(bars: SarBar[], dates: string[], session: string): SarBar[] {
   const kept: SarBar[] = [];
   for (let index = 0; index < bars.length; index += 1) {
@@ -518,7 +642,8 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       started,
       alerts,
       prior: await priorSessions(charts),
-      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. The second section keeps a watchlist option only when its own NSE 1-hour premium trend started today, and it shows that option price and trend. A PE or CE uptrend means buy and hold that option for the target. A PE or CE downtrend means exit that option. Entry value is the option premium on the hourly bar where the trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
+      month: await monthReview(charts),
+      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. The second section keeps a watchlist option only when its own NSE 1-hour premium trend started today, and it shows that option price and trend. A PE or CE uptrend means buy and hold that option for the target. A PE or CE downtrend means exit that option. Entry value is the option premium on the hourly bar where the trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The month review counts F&O stocks that closed lower than the prior session, and it scores the next session of the top 2 SAR downtrend PE picks. The two best trading days are the sessions whose PE picks gained the most on the next session. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Parabolic SAR scan failed.";

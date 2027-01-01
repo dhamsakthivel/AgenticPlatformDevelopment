@@ -1801,6 +1801,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
             <tbody>${sarStartedRows(report.started)}</tbody>
           </table>
         </div>
+        ${sarMonth(report.month)}
         ${(report.prior || []).map((day) => sarPrior(day)).join("")}`;
       board.querySelector("#refresh-sar")?.addEventListener("click", () => loadSar(true));
       wireSymbols();
@@ -1844,6 +1845,29 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <td class="${result && result.optionMovePercent > 0 ? "up-text" : "down-text"}">${option}<div class="hint">${result && result.enterPremiumNow !== null && result.enterPremiumNow !== undefined ? `Now ${num(result.enterPremiumNow)}` : "No later mark"}</div></td>
         </tr>`;
       }).join("");
+    }
+    function sarMonth(month) {
+      if (!month || !month.days || month.days.length === 0) return "";
+      const rows = month.days.map((day) => {
+        const picks = (day.picks || []).map((pick) => `${pick.symbol} PE ${num(pick.strike, 0)}`).join(", ") || "—";
+        const follow = day.peFollowPercent === null || day.peFollowPercent === undefined ? "—" : `${signed(day.peFollowPercent, 2)}%`;
+        return `<tr>
+          <td>${escapeHtml(day.session)}${day.best ? `<div class="hint">Best day</div>` : ""}</td>
+          <td>${num(day.downside, 0)}</td>
+          <td>${num(day.downtrend, 0)}</td>
+          <td>${escapeHtml(picks)}</td>
+          <td class="${day.peFollowPercent > 0 ? "up-text" : "down-text"}">${follow}</td>
+        </tr>`;
+      }).join("");
+      return `
+        <h3>Last month · downside and PE days</h3>
+        <p>${escapeHtml(month.summary || "")}</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Stocks moved down</th><th>SAR downtrend</th><th>Top 2 PE</th><th>Next-session PE</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
     }
     function sarPrior(day) {
       return `
