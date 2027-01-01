@@ -121,16 +121,18 @@ async function runSarHour() {
     const saved = await readCache("sar");
     const report = !saved || saved.ruleVersion !== sar.SAR_RULE ? await runSar() : saved;
     if (!report?.ok) return report ?? { ok: false, error: "The Parabolic SAR scan is not ready." };
-    const rows = [...(report.downtrend || []), ...(report.waiting || [])];
-    await sar.attachHourChecks(rows);
-    const downtrend = rows.map((row, index) => ({ ...row, rank: index + 1 }));
-    const waiting = [];
-    const alerts = downtrend
-      .filter((row) => row.hour?.alert && row.strike)
-      .map((row) => `${row.symbol} put ${row.strike.enterStrike} 1-hour downtrend just started. The stock daily downtrend also just started.`);
-    const next = { ...report, alerts, downtrend, waiting, hourAt: new Date().toISOString() };
+    const uptrend = report.uptrend || [];
+    const downtrend = report.downtrend || [];
+    await sar.attachHourChecks([...uptrend, ...downtrend]);
+    const started = sar.startedTodayRows([...uptrend, ...downtrend]);
+    const alerts = started.map((row) => {
+      const option = row.strike.side === "call" ? "Call" : "Put";
+      const trend = row.hour.side === "up" ? "uptrend" : "downtrend";
+      return `${row.symbol} ${option} ${row.strike.enterStrike} 1-hour ${trend} started today. Entry ${row.hour.entryValue}. Exit ${row.hour.exitValue} when the trend vanishes.`;
+    });
+    const next = { ...report, alerts, uptrend, downtrend, started, hourAt: new Date().toISOString() };
     await writeCache("sar", next);
-    return { ok: true, alerts, uptrend: [], downtrend, waiting, hourAt: next.hourAt };
+    return { ok: true, alerts, uptrend, downtrend, started, hourAt: next.hourAt };
   });
 }
 
