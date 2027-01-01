@@ -2153,6 +2153,16 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           if (table.style.getPropertyValue("--id-offset") !== offset) table.style.setProperty("--id-offset", offset);
         }
       });
+      board.querySelectorAll("p.hint").forEach((hint) => {
+        if (hint.closest("td, .note-fold, .scan-pane") || hint.dataset.folded) return;
+        if ((hint.textContent || "").trim().length < 160) return;
+        hint.dataset.folded = "1";
+        const fold = document.createElement("details");
+        fold.className = "note-fold";
+        fold.innerHTML = "<summary>How this board is read</summary>";
+        hint.replaceWith(fold);
+        fold.appendChild(hint);
+      });
       const jumps = board.querySelector(".jumps");
       if (jumps && !jumps.dataset.dressed) {
         jumps.dataset.dressed = "1";
