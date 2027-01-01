@@ -1745,7 +1745,15 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       const exit = strike.exitStrike === null || strike.exitStrike === undefined ? "—" : `${side} ${num(strike.exitStrike, 0)}`;
       const enterNote = strike.enterPremium === null || strike.enterPremium === undefined ? escapeHtml(strike.expiry || "") : `${escapeHtml(strike.expiry || "")} · ${num(strike.enterPremium)}`;
       const exitNote = strike.exitPremium === null || strike.exitPremium === undefined ? "Nearest SAR" : `Premium ${num(strike.exitPremium)}`;
-      return `<td><b>${escapeHtml(enter)}</b><div class="hint">${enterNote}</div></td><td><b>${escapeHtml(exit)}</b><div class="hint">${exitNote}</div></td><td>${escapeHtml(strike.expiry || "—")}</td>`;
+      return `<td><b>${escapeHtml(enter)}</b><div class="hint">${enterNote}</div>${sarHour(row)}</td><td><b>${escapeHtml(exit)}</b><div class="hint">${exitNote}</div></td><td>${escapeHtml(strike.expiry || "—")}</td>`;
+    }
+    function sarHour(row) {
+      const hour = row.hour;
+      if (!hour) return "";
+      if (!hour.side) return `<div class="hint">${escapeHtml(hour.detail || "1-hour chart unavailable")}</div>`;
+      const label = hour.downtrend ? "1h downtrend" : "1h uptrend";
+      const tone = hour.downtrend ? "down-text" : "up-text";
+      return `<div class="${tone}">${escapeHtml(label)} · last ${num(hour.price)} · SAR ${num(hour.sar)}</div>`;
     }
     function sarRows(rows, empty) {
       if (!rows || rows.length === 0) return `<tr><td colspan="8">${escapeHtml(empty)}</td></tr>`;
@@ -1770,6 +1778,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <button type="button" class="secondary" id="refresh-sar">Refresh</button>
         </div>
         <p class="hint">${escapeHtml(report.note || "")}</p>
+        <div id="sar-alerts">${(report.alerts || []).length ? (report.alerts || []).map((item) => `<p>${escapeHtml(item)}</p>`).join("") : `<p>No matching CE or PE is in a 1-hour downtrend.</p>`}</div>
         <h3>Top 3 uptrend</h3>
         <div class="table-wrap">
           <table>
@@ -1783,9 +1792,86 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
             <thead><tr><th>Rank</th><th>Symbol</th><th>Last</th><th>SAR</th><th>Gap</th><th>Enter</th><th>Exit</th><th>Expiry</th></tr></thead>
             <tbody>${sarRows(report.downtrend, "No downtrend cleared the SAR scan.")}</tbody>
           </table>
-        </div>`;
+        </div>
+        ${(report.prior || []).map((day) => sarPrior(day)).join("")}`;
       board.querySelector("#refresh-sar")?.addEventListener("click", () => loadSar(true));
       wireSymbols();
+    }
+    function sarPriorRows(rows, empty) {
+      if (!rows || rows.length === 0) return `<tr><td colspan="6">${escapeHtml(empty)}</td></tr>`;
+      return rows.map((row) => {
+        const strike = row.strike || {};
+        const side = strike.side === "call" ? "Call" : "Put";
+        const result = row.result;
+        const stock = result ? `${signed(result.directionMovePercent, 2)}%` : "—";
+        const option = result && result.optionMovePercent !== null && result.optionMovePercent !== undefined ? `${signed(result.optionMovePercent, 2)}%` : "—";
+        const follow = result ? `${result.reversed ? "SAR reversed" : "SAR held"}${result.hitExit ? " · reached exit" : ""}` : "No later session";
+        return `<tr>
+          <td>${num(row.rank, 0)}</td>
+          <td><button type="button" class="link" data-symbol="${escapeHtml(row.symbol)}">${escapeHtml(row.symbol)}</button><div class="hint">${escapeHtml(row.sector || "")}</div></td>
+          <td>${num(row.price)}<div class="hint">SAR ${num(row.sar)}</div></td>
+          <td><b>${escapeHtml(side)} ${num(strike.enterStrike, 0)}</b><div class="hint">${num(strike.enterPremium)} · exit ${num(strike.exitStrike, 0)}</div></td>
+          <td class="${result && result.directionMovePercent > 0 ? "up-text" : "down-text"}">${stock}<div class="hint">${escapeHtml(follow)}</div></td>
+          <td class="${result && result.optionMovePercent > 0 ? "up-text" : "down-text"}">${option}<div class="hint">${result && result.enterPremiumNow !== null && result.enterPremiumNow !== undefined ? `Now ${num(result.enterPremiumNow)}` : "No later mark"}</div></td>
+        </tr>`;
+      }).join("");
+    }
+    function sarPrior(day) {
+      return `
+        <h3>Session ${escapeHtml(day.session || "")}</h3>
+        <p>${escapeHtml(day.summary || "")}</p>
+        <h3>Top 3 uptrend</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Close</th><th>Enter</th><th>With SAR</th><th>Option result</th></tr></thead>
+            <tbody>${sarPriorRows(day.uptrend, "No uptrend cleared that session.")}</tbody>
+          </table>
+        </div>
+        <h3>Top 3 downtrend</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Symbol</th><th>Close</th><th>Enter</th><th>With SAR</th><th>Option result</th></tr></thead>
+            <tbody>${sarPriorRows(day.downtrend, "No downtrend cleared that session.")}</tbody>
+          </table>
+        </div>`;
+    }
+    const sarAlertSeen = new Set();
+    let sarAlertPrimed = false;
+    function announceSarAlerts(alerts) {
+      const fresh = [];
+      for (const text of alerts || []) {
+        if (!sarAlertSeen.has(text)) fresh.push(text);
+        sarAlertSeen.add(text);
+      }
+      if (!sarAlertPrimed) {
+        sarAlertPrimed = true;
+        for (const text of alerts || []) document.dispatchEvent(new CustomEvent("desk-alert", { detail: text }));
+        return;
+      }
+      if (fresh.length === 0) return;
+      const banner = document.querySelector("#alarm-banner");
+      if (banner) {
+        banner.textContent = fresh.join(" ");
+        banner.classList.add("show");
+      }
+      for (const text of fresh) document.dispatchEvent(new CustomEvent("desk-alert", { detail: text }));
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        new Notification("SAR option alert", { body: fresh.join(" ") });
+      }
+    }
+    async function loadSarHour() {
+      try {
+        const response = await fetch("/api/sar-hour", { signal: AbortSignal.timeout(120000) });
+        const payload = await response.json();
+        if (!response.ok || payload.ok === false) return;
+        if (sarPayload) {
+          sarPayload = { ...sarPayload, alerts: payload.alerts, uptrend: payload.uptrend, downtrend: payload.downtrend };
+          if (document.querySelector("#refresh-sar")) paintSar(sarPayload);
+        }
+        announceSarAlerts(payload.alerts || []);
+      } catch {
+        /* The hourly option check can wait for the next pass. */
+      }
     }
     async function loadSar(fresh) {
       const token = ++viewToken;
@@ -1805,6 +1891,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         }
         statusEl.innerHTML = "<strong>Desk ready</strong><br />Parabolic SAR scan is loaded. Open a name for the full board.";
         paintSar(payload);
+        announceSarAlerts(payload.alerts || []);
       } catch (error) {
         if (token !== viewToken) return;
         board.innerHTML = `<p class="error">${escapeHtml(error.name === "TimeoutError" ? "The Parabolic SAR scan did not answer in time." : (error.message || "The Parabolic SAR scan did not answer."))}</p>`;
@@ -2516,6 +2603,8 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     });
     loadReversal();
     setInterval(loadReversal, 60000);
+    loadSarHour();
+    setInterval(loadSarHour, 180000);
     window.deskApp = {
       board,
       boardNames,

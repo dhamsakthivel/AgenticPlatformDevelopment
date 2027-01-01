@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parabolicSar } from "../../desk/generated/bot_lib_sar.mjs";
+import { hourlyBars, optionIdentifier, parabolicSar } from "../../desk/generated/bot_lib_sar.mjs";
 
 function climb() {
   const bars = [];
@@ -24,4 +24,21 @@ assert.equal(down.side, "down");
 assert.ok(down.sar > 112);
 
 assert.equal(parabolicSar(climb().slice(0, 3)), null);
+
+assert.equal(optionIdentifier("INDHOTEL", "25-Jan-2027", "call", 920), "OPTSTKINDHOTEL25-01-2027CE920.00");
+assert.equal(optionIdentifier("SWIGGY", "25-Jan-2027", "put", 185), "OPTSTKSWIGGY25-01-2027PE185.00");
+
+const hourTicks = [];
+for (let hour = 9; hour <= 15; hour += 1) {
+  const price = 40 - hour;
+  hourTicks.push({ time: Date.UTC(2027, 0, 1, hour, 20), price });
+  hourTicks.push({ time: Date.UTC(2027, 0, 1, hour, 40), price: price - 0.5 });
+}
+const hours = hourlyBars(hourTicks);
+assert.equal(hours.length, 7);
+assert.equal(hours[0].high, 31);
+assert.equal(hours[0].low, 30.5);
+const hourDown = parabolicSar(hours);
+assert.ok(hourDown);
+assert.equal(hourDown.side, "down");
 console.log("sar ok");

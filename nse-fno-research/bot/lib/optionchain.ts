@@ -516,6 +516,39 @@ export async function optionBookFor(symbol: string): Promise<OptionBook | { ok: 
   }
 }
 
+export type OptionTick = { time: number; price: number };
+
+export async function optionIntraday(identifier: string): Promise<{ ticks: OptionTick[] } | { error: string }> {
+  const id = identifier.trim();
+  if (!id) return { error: "No option identifier for the intraday chart." };
+  try {
+    let cookie = await nseSession();
+    const path = `/chart-databyindex?index=${encodeURIComponent(id)}&indices=false`;
+    let payload: unknown;
+    try {
+      payload = await nseGet(path, cookie);
+    } catch {
+      session = undefined;
+      cookie = await nseSession(true);
+      payload = await nseGet(path, cookie);
+    }
+    const rows = Array.isArray(record(payload)?.grapthData) ? (record(payload)?.grapthData as unknown[]) : [];
+    const ticks: OptionTick[] = [];
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 2) continue;
+      const time = num(row[0]);
+      const price = num(row[1]);
+      if (time === null || price === null || !(price > 0)) continue;
+      ticks.push({ time, price });
+    }
+    if (ticks.length === 0) return { error: `NSE returned no intraday prints for ${id}.` };
+    return { ticks };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "NSE option chart request failed.";
+    return { error: message };
+  }
+}
+
 const SCAN_INDEXES = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"]);
 
 export type OiPattern = "call-loaded" | "put-loaded";

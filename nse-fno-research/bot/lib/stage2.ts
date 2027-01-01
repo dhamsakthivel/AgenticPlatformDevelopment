@@ -166,7 +166,7 @@ async function yahooSession(force = false): Promise<Session> {
   return session;
 }
 
-async function loadChart(yahoo: string): Promise<{ bars: Bar[]; name: string | null; asOf: string | null } | { error: string }> {
+async function loadChart(yahoo: string): Promise<{ bars: Bar[]; dates: string[]; name: string | null; asOf: string | null } | { error: string }> {
   const url = `${CHART}${encodeURIComponent(yahoo)}?interval=1d&range=2y&includePrePost=false`;
   const { status, body } = await fetchJson(url);
   const chart = record(record(body)?.chart);
@@ -185,7 +185,9 @@ async function loadChart(yahoo: string): Promise<{ bars: Bar[]; name: string | n
   const volumes = Array.isArray(quote?.volume) ? quote.volume : [];
   const adjNode = Array.isArray(indicators?.adjclose) ? record(indicators.adjclose[0]) : null;
   const adj = Array.isArray(adjNode?.adjclose) ? adjNode.adjclose : [];
+  const stamps = Array.isArray(result.timestamp) ? result.timestamp : [];
   const bars: Bar[] = [];
+  const dates: string[] = [];
   for (let i = 0; i < closes.length; i++) {
     const close = num(closes[i]);
     const high = num(highs[i]);
@@ -195,13 +197,25 @@ async function loadChart(yahoo: string): Promise<{ bars: Bar[]; name: string | n
     const adjusted = num(adj[i]);
     const factor = adjusted !== null && adjusted > 0 ? adjusted / close : 1;
     bars.push({ close: close * factor, high: high * factor, low: low * factor, volume });
+    const stamp = num(stamps[i]);
+    dates.push(stamp === null ? "" : istDay(stamp));
   }
   const asOfUnix = num(meta.regularMarketTime);
   return {
     bars,
+    dates,
     name: str(meta.shortName) ?? str(meta.longName),
     asOf: asOfUnix === null ? null : istStamp(asOfUnix),
   };
+}
+
+function istDay(unixSeconds: number): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(unixSeconds * 1000));
 }
 
 function templateRules(bars: Bar[]): Rule[] {
@@ -571,7 +585,7 @@ function verdictOf(templatePass: boolean, fundamentalPass: boolean, entryPass: b
   };
 }
 
-export async function dailyBars(yahoo: string): Promise<{ bars: Bar[]; name: string | null; asOf: string | null } | { error: string }> {
+export async function dailyBars(yahoo: string): Promise<{ bars: Bar[]; dates: string[]; name: string | null; asOf: string | null } | { error: string }> {
   return loadChart(yahoo);
 }
 

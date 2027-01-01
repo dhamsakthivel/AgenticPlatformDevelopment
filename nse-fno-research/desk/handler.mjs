@@ -115,6 +115,26 @@ async function runSar() {
   });
 }
 
+async function runSarHour() {
+  return once("sar-hour", async () => {
+    const sar = await loadModule("bot/lib/sar.ts");
+    const saved = await readCache("sar");
+    const report = !saved || saved.ruleVersion !== sar.SAR_RULE ? await runSar() : saved;
+    if (!report?.ok) return report ?? { ok: false, error: "The Parabolic SAR scan is not ready." };
+    const rows = [...(report.uptrend || []), ...(report.downtrend || [])];
+    await sar.attachHourChecks(rows);
+    const alerts = rows
+      .filter((row) => row.hour?.alert && row.strike)
+      .map((row) => {
+        const option = row.strike.side === "call" ? "CE" : "PE";
+        return `${row.symbol} ${option} ${row.strike.enterStrike} is in a 1-hour downtrend. Daily SAR is ${row.side === "up" ? "up" : "down"}.`;
+      });
+    const next = { ...report, alerts, hourAt: new Date().toISOString() };
+    await writeCache("sar", next);
+    return { ok: true, alerts, uptrend: next.uptrend, downtrend: next.downtrend, hourAt: next.hourAt };
+  });
+}
+
 async function runGrowth() {
   return once("growth", async () => {
     const growth = await loadModule("bot/lib/growth.ts");
@@ -235,6 +255,10 @@ export async function handleDesk(request, agent) {
     }
     if (request.method === "GET" && url.pathname === "/api/sar") {
       return cachedBoard(request, "sar", "SAR_RULE", "bot/lib/sar.ts", runSar, (saved) => rangeStale(saved));
+    }
+    if (request.method === "GET" && url.pathname === "/api/sar-hour") {
+      const report = await runSarHour();
+      return json(report?.ok === false ? 502 : 200, report);
     }
     if (request.method === "GET" && url.pathname === "/api/growth") {
       return cachedBoard(request, "growth", "GROWTH_RULE", "bot/lib/growth.ts", runGrowth, (saved) => rangeStale(saved));
