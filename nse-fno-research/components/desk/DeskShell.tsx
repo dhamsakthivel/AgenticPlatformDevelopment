@@ -20,8 +20,8 @@ export function DeskShell() {
           <button type="button" className="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav">Boards</button>
           <button type="button" className="search-trigger" id="search-trigger" aria-label="Search boards and names">Search <kbd>⌘K</kbd></button>
           <div className="segmented" role="group" aria-label="Theme">
-            <button type="button" className="theme-choice" id="theme-dark" aria-pressed="false">Dark</button>
-            <button type="button" className="theme-choice" id="theme-light" aria-pressed="true">Light</button>
+            <button type="button" className="theme-choice tab" id="theme-dark" aria-pressed="false">Dark</button>
+            <button type="button" className="theme-choice tab" id="theme-light" aria-pressed="true">Light</button>
           </div>
           <button type="button" className="market-badge closed" id="market-status" aria-expanded="false" aria-controls="market-pop">Market</button>
           <div className="popover" id="market-pop" hidden>
