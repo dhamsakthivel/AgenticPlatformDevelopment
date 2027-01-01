@@ -19,7 +19,6 @@ export function DeskShell() {
         <div className="command-tools">
           <button type="button" className="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav">Boards</button>
           <button type="button" className="search-trigger" id="search-trigger" aria-label="Search boards and names">Search <kbd>⌘K</kbd></button>
-          <button type="button" className="secondary ticker-pause" id="ticker-pause" aria-pressed="false">Pause strip</button>
           <div className="segmented" role="group" aria-label="Theme">
             <button type="button" className="theme-choice" id="theme-dark" aria-pressed="false">Dark</button>
             <button type="button" className="theme-choice" id="theme-light" aria-pressed="true">Light</button>
@@ -28,6 +27,7 @@ export function DeskShell() {
           <div className="popover" id="market-pop" hidden>
             <p className="hint" style={{ margin: "0 0 6px" }}>NSE cash session, India time</p>
             <p style={{ margin: 0 }}>Pre-market from 09:00. Live from 09:15 to 15:30. After hours after that. Weekends are closed.</p>
+            <button type="button" className="secondary ticker-pause" id="ticker-pause" aria-pressed="false">Pause strip</button>
           </div>
           <button type="button" className="secondary ask-toggle" id="ask-toggle" aria-expanded="false">Ask</button>
         </div>
