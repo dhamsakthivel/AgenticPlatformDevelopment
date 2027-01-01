@@ -154,10 +154,10 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <input id="scan-filter" type="search" placeholder="Find a symbol" autocomplete="off" />
           <p class="hint">Tilt is the call change plus the put change. The largest tilt is first. Click a heading to sort.</p>
         </div>
-        <div class="segmented" role="group" aria-label="Scan side" id="scan-side">
-          <button type="button" data-side="all" aria-pressed="true">Both</button>
-          <button type="button" data-side="calls" aria-pressed="false">Calls</button>
-          <button type="button" data-side="puts" aria-pressed="false">Puts</button>
+        <div class="segmented" role="tablist" aria-label="Scan side" id="scan-side">
+          <button type="button" class="tab" role="tab" data-side="all" aria-pressed="true" aria-selected="true">Both <span class="tab-count">${matched}</span></button>
+          <button type="button" class="tab" role="tab" data-side="calls" aria-pressed="false" aria-selected="false">Calls <span class="tab-count">${calls}</span></button>
+          <button type="button" class="tab" role="tab" data-side="puts" aria-pressed="false" aria-selected="false">Puts <span class="tab-count">${puts}</span></button>
         </div>
         <div class="scan-split" id="scan-split">
           <div data-side-pane="calls">${scanRows("Call loaded, put unwound", scan.callLoaded, "down")}</div>
@@ -170,7 +170,11 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         const button = event.target.closest("button");
         if (!button) return;
         const side = button.dataset.side;
-        board.querySelectorAll("#scan-side button").forEach((item) => item.setAttribute("aria-pressed", item === button ? "true" : "false"));
+        board.querySelectorAll("#scan-side button").forEach((item) => {
+          const on = item === button ? "true" : "false";
+          item.setAttribute("aria-pressed", on);
+          item.setAttribute("aria-selected", on);
+        });
         board.querySelectorAll("#scan-split [data-side-pane]").forEach((pane) => {
           pane.hidden = side !== "all" && pane.dataset.sidePane !== side;
         });
@@ -566,10 +570,10 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <button type="button" class="secondary" id="refresh-direction">Refresh</button>
         </div>
         <p class="hint">${escapeHtml(report.note || "")}</p>
-        <div class="segmented" role="group" aria-label="Direction side" id="direction-side">
-          <button type="button" data-side="all" aria-pressed="true">All</button>
-          <button type="button" data-side="shorts" aria-pressed="false">Shorts</button>
-          <button type="button" data-side="longs" aria-pressed="false">Longs</button>
+        <div class="segmented" role="tablist" aria-label="Direction side" id="direction-side">
+          <button type="button" class="tab" role="tab" data-side="all" aria-pressed="true" aria-selected="true">All <span class="tab-count">${num((report.shorts || []).length + (report.longs || []).length, 0)}</span></button>
+          <button type="button" class="tab" role="tab" data-side="shorts" aria-pressed="false" aria-selected="false">Shorts <span class="tab-count">${num((report.shorts || []).length, 0)}</span></button>
+          <button type="button" class="tab" role="tab" data-side="longs" aria-pressed="false" aria-selected="false">Longs <span class="tab-count">${num((report.longs || []).length, 0)}</span></button>
         </div>
         <div data-side-pane="shorts">
           <h2>New shorts</h2>
@@ -584,7 +588,11 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         const button = event.target.closest("button");
         if (!button) return;
         const side = button.dataset.side;
-        board.querySelectorAll("#direction-side button").forEach((item) => item.setAttribute("aria-pressed", item === button ? "true" : "false"));
+        board.querySelectorAll("#direction-side button").forEach((item) => {
+          const on = item === button ? "true" : "false";
+          item.setAttribute("aria-pressed", on);
+          item.setAttribute("aria-selected", on);
+        });
         board.querySelectorAll("[data-side-pane]").forEach((pane) => {
           pane.hidden = side !== "all" && pane.dataset.sidePane !== side;
         });
@@ -2064,7 +2072,101 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       "refresh-sectors": () => loadSectors(true),
       "refresh-growth": () => loadGrowth(true),
     };
+    const TEXT_HEADERS = new Set([
+      "symbol", "sector", "action", "bulk or block", "level", "reading", "name",
+      "pattern", "why", "status", "trace", "control", "client", "side", "exchange",
+      "follow-up", "futures oi", "decision", "rotation", "label", "versus gift nifty",
+      "versus price", "futures", "last futures",
+    ]);
+    const STATUS_HEADERS = new Set([
+      "action", "status", "decision", "rotation", "label", "side", "reading", "futures", "call",
+    ]);
+    function headerLabel(th) {
+      return (th?.textContent || "").trim().toLowerCase();
+    }
+    function columnKind(label, labels) {
+      if (label === "call" || label === "put") return labels.includes("tilt") ? "num" : "status";
+      if (label === "last session") return labels.includes("bulk or block") ? "num" : "text";
+      if ((/^\d{1,2} [a-z]{3}(?: \d{4})?$/.test(label) || /^day [123]$/.test(label)) && labels.includes("3-day move")) return "status";
+      if (STATUS_HEADERS.has(label)) return "status";
+      if (TEXT_HEADERS.has(label)) return "text";
+      return "num";
+    }
+    function pillTone(cell) {
+      if (cell.classList.contains("up") || cell.classList.contains("up-text")) return "up";
+      if (cell.classList.contains("down") || cell.classList.contains("down-text")) return "down";
+      const text = (cell.querySelector("b")?.textContent || cell.textContent || "").trim().toLowerCase();
+      if (/^(buy|buy watch|up|new longs|shorts covering|leading|improving|above|breakout|watch|yes)$/.test(text)) return "up";
+      if (/^(sell|sell watch|down|new shorts|longs leaving|weakening|lagging|below|early)$/.test(text)) return "down";
+      return "range";
+    }
+    function dressStatus(cell) {
+      if (cell.querySelector(".pill") || cell.colSpan > 1) return;
+      const host = cell.querySelector("b") || cell;
+      const text = (host.textContent || "").trim();
+      if (!text || text === "—" || text.length > 28) return;
+      const pill = document.createElement("span");
+      pill.className = `pill ${pillTone(cell)}`;
+      pill.textContent = text;
+      host.textContent = "";
+      host.appendChild(pill);
+    }
+    function dressTables() {
+      board.querySelectorAll("table").forEach((table) => {
+        if (!table.parentElement?.classList.contains("table-wrap")) {
+          const wrap = document.createElement("div");
+          wrap.className = "table-wrap";
+          table.parentNode.insertBefore(wrap, table);
+          wrap.appendChild(table);
+        }
+        const headers = [...table.querySelectorAll("thead th")];
+        const labels = headers.map(headerLabel);
+        table.classList.toggle("wide", headers.length > 7);
+        const rankFirst = labels[0] === "#" || labels[0] === "rank";
+        const symbolIndex = labels.indexOf("symbol");
+        headers.forEach((th, index) => {
+          const kind = columnKind(labels[index], labels);
+          th.classList.toggle("num", kind === "num");
+          th.classList.toggle("col-status", kind === "status");
+          th.classList.toggle("text", kind === "text");
+          const sticky = index === 0 || (rankFirst && index === symbolIndex);
+          th.classList.toggle("id", sticky);
+          th.classList.toggle("id-2", rankFirst && index === symbolIndex);
+        });
+        table.querySelectorAll("tbody tr").forEach((row) => {
+          if (row.classList.contains("candle-detail")) return;
+          [...row.cells].forEach((cell, index) => {
+            if (cell.colSpan > 1) return;
+            const kind = columnKind(labels[index] || "", labels);
+            cell.classList.toggle("num", kind === "num");
+            cell.classList.toggle("col-status", kind === "status");
+            cell.classList.toggle("text", kind === "text");
+            const sticky = index === 0 || (rankFirst && index === symbolIndex);
+            cell.classList.toggle("id", sticky);
+            cell.classList.toggle("id-2", rankFirst && index === symbolIndex);
+            if (kind === "status") dressStatus(cell);
+          });
+        });
+        const first = table.querySelector("thead th.id");
+        if (first && rankFirst) {
+          const offset = `${Math.ceil(first.getBoundingClientRect().width)}px`;
+          if (table.style.getPropertyValue("--id-offset") !== offset) table.style.setProperty("--id-offset", offset);
+        }
+      });
+      const jumps = board.querySelector(".jumps");
+      if (jumps && !jumps.dataset.dressed) {
+        jumps.dataset.dressed = "1";
+        const links = [...jumps.querySelectorAll("a")];
+        if (links[0]) links[0].setAttribute("aria-current", "true");
+        jumps.addEventListener("click", (event) => {
+          const link = event.target.closest("a");
+          if (!link) return;
+          links.forEach((item) => item.setAttribute("aria-current", item === link ? "true" : "false"));
+        });
+      }
+    }
     function enhanceBoard() {
+      dressTables();
       const head = board.querySelector(".head");
       if (!head || head.dataset.enhanced) return;
       head.dataset.enhanced = "1";

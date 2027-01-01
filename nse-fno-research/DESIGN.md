@@ -26,6 +26,7 @@ Default is light. Dark remains available.
 - Summary tints, used only on the research-gate figures: `#EFF6FF` sessions, `#FDF2F8` new shorts, `#ECFDF5` new longs.
 - Text: `#0F172A` primary, `#475569` secondary. `#64748B` is not used for text, because it misses WCAG AA on the slate and pastel surfaces.
 - Price only: `#047857` up, `#BE123C` down. `#059669` and `#E11D48` miss AA on the pastel cards, so the darker pair carries the figures.
+- Table hover: `#F8FAFC`. Header rule: `#CBD5E1`. Active filter count: `#EFF6FF` with `#2563EB` ink.
 - Errors use `#BE123C`.
 
 ### Dark
@@ -53,6 +54,9 @@ Default is light. Dark remains available.
 - Desktop from 1280px: left rail 240px with board groups and the watchlist, center board, right note rail 320px.
 - Below 1024px the board comes first, the board list opens from the side, Ask opens from the bottom, and summary cards scroll sideways.
 - The research gate shows three tinted summary cards from the loaded session counts. Session dates wrap. The tables below stay the reading surface.
+- Tables sit on white inside the canvas. Headers are 11px, uppercase, tracking 0.08em, on `#F1F5F9`, sticky, with a stronger rule under the head. Rows use 8px 10px padding, horizontal hairlines only, and `#F8FAFC` hover. Text stays left. Figures, dates, and percentages stay right with tabular numbers. The identifier column stays sticky while a wide table scrolls. Tables with more than seven columns get a light even-row tint.
+- Scan side and direction side are segmented filter tabs on `#F1F5F9`, with a white active pill and compact count badges. Symbol-board section jumps use one underline in `#2563EB`.
+- Status words use a tinted pill: `#047857` on `#ECFDF5`, `#BE123C` on `#FDF2F8`.
 - Check 375px, 768px, 1280px, and 1440px for overflow and clipped headings.
 
 ## Calls to action
