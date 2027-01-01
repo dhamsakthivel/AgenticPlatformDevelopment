@@ -265,8 +265,18 @@
       const text = num(value, digits);
       return value > 0 ? `+${text}` : text;
     }
+    function publicLink(url) {
+      if (typeof url !== "string") return "";
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+        return parsed.href;
+      } catch {
+        return "";
+      }
+    }
     function escapeHtml(value) {
-      return String(value).replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
+      return String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
     }
     function renderNote(text) {
       return escapeHtml(text).split("\n").map((line) => {
@@ -475,7 +485,12 @@
       }
       const globals = (report.globals || []).map((item) => `<div class="metric"><span>${escapeHtml(item.label)}</span><b class="${changeClass(item.changePercent)}">${signed(item.changePercent)}%</b>${item.level != null ? `<small>${num(item.level)}${item.asOf ? ` · ${escapeHtml(item.asOf)}` : ""}</small>` : ""}</div>`).join("");
       const themes = (report.themes || []).map((line) => `<p>${escapeHtml(line)}</p>`).join("");
-      const headlines = (report.headlines || []).map((item) => `<li><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a><span>${escapeHtml(item.source)}</span></li>`).join("");
+      const headlines = (report.headlines || []).map((item) => {
+        const href = publicLink(item.url);
+        const title = escapeHtml(item.title);
+        const label = href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title;
+        return `<li>${label}<span>${escapeHtml(item.source)}</span></li>`;
+      }).join("");
       const sectors = (report.sectors || []).map((sector) => `
         <h2>${escapeHtml(sector.sector)} <span class="hint">${signed(sector.median)}% median · ${num(sector.count, 0)} names</span></h2>
         ${morningRows(sector.rows)}`).join("");
@@ -898,7 +913,7 @@
         const side = pattern.side === "Up" ? "higher" : "lower";
         return `
           <h2>${pattern.rank}. ${escapeHtml(pattern.name)}</h2>
-          <p class="hint">${num(pattern.reachedFivePercent, 0)}% of the published trades moved at least 5% ${side} before reversing. Break-even failure rate ${num(pattern.failureRate, 0)}%. ${escapeHtml(pattern.averageMove)}. ${escapeHtml(pattern.sample)}. <a href="${escapeHtml(pattern.source)}" target="_blank" rel="noopener noreferrer">Source</a></p>
+          <p class="hint">${num(pattern.reachedFivePercent, 0)}% of the published trades moved at least 5% ${side} before reversing. Break-even failure rate ${num(pattern.failureRate, 0)}%. ${escapeHtml(pattern.averageMove)}. ${escapeHtml(pattern.sample)}. ${publicLink(pattern.source) ? `<a href="${escapeHtml(publicLink(pattern.source))}" target="_blank" rel="noopener noreferrer">Source</a>` : ""}</p>
           <p class="hint">${escapeHtml(pattern.rule)} ${pattern.matched > (pattern.hits || []).length ? `Showing ${(pattern.hits || []).length} of ${pattern.matched}.` : `${num(pattern.matched, 0)} names match.`}</p>
           <div class="table-wrap">
             <table>
