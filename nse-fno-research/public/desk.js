@@ -525,7 +525,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         ${directionRows(gate.shorts)}
         <h2>Top 3 new longs</h2>
         ${directionRows(gate.longs)}
-        <p class="hint" style="margin-top: 16px;"><button type="button" class="secondary" id="open-direction">Full direction</button> <button type="button" class="secondary" id="open-range">Full 52-week book</button></p>`;
+        <p class="hint stack-gap"><button type="button" class="secondary" id="open-direction">Full direction</button> <button type="button" class="secondary" id="open-range">Full 52-week book</button></p>`;
       board.querySelector("#refresh-gate")?.addEventListener("click", () => loadGate(true));
       board.querySelector("#open-direction")?.addEventListener("click", () => loadDirection(false));
       board.querySelector("#open-range")?.addEventListener("click", () => loadRange(false));
@@ -648,7 +648,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
         <p class="hint">${escapeHtml(report.note || "")}</p>
         ${extremeBlocks(report, directionPayload)}
         <h2>All F&amp;O names</h2>
-        <div class="row" style="margin-top: 12px;">
+        <div class="row stack-gap">
           <input id="range-find" type="text" placeholder="Find a name" autocomplete="off" maxlength="32" />
         </div>
         <div class="table-wrap">
@@ -710,7 +710,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       const x = (index) => pad.l + (bars.length === 1 ? 0 : (index / (bars.length - 1)) * (width - pad.l - pad.r));
       const y = (price) => pad.t + (1 - (price - min) / ySpan) * (height - pad.t - pad.b);
       const fixed = (value) => Number(value).toFixed(1);
-      const sticks = bars.map((bar, index) => `<line x1="${fixed(x(index))}" y1="${fixed(y(bar.high))}" x2="${fixed(x(index))}" y2="${fixed(y(bar.low))}" stroke="var(--muted)" stroke-width="1"/>`).join("");
+      const sticks = bars.map((bar, index) => `<line x1="${fixed(x(index))}" y1="${fixed(y(bar.high))}" x2="${fixed(x(index))}" y2="${fixed(y(bar.low))}" stroke="var(--muted-foreground)" stroke-width="1"/>`).join("");
       const closes = bars.map((bar, index) => `${index ? "L" : "M"}${fixed(x(index))},${fixed(y(bar.close))}`).join("");
       const shape = (chart.shape || []).map((point, index) => `${index ? "L" : "M"}${fixed(x(point.index))},${fixed(y(point.price))}`).join("");
       const tone = side === "Up" ? "var(--up)" : "var(--down)";
@@ -730,10 +730,10 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
             ${neck}
             <line x1="${fixed(x(triggerFrom))}" y1="${fixed(y(chart.trigger))}" x2="${fixed(x(bars.length - 1))}" y2="${fixed(y(chart.trigger))}" stroke="${tone}" stroke-width="1.25" stroke-dasharray="4 3"/>
             ${labels}
-            <text x="${pad.l - 6}" y="${fixed(y(max))}" text-anchor="end" font-size="11" fill="var(--muted)">${num(max)}</text>
-            <text x="${pad.l - 6}" y="${fixed(y(min))}" text-anchor="end" font-size="11" fill="var(--muted)">${num(min)}</text>
-            <text x="${fixed(x(0))}" y="${height - 10}" font-size="11" fill="var(--muted)">${escapeHtml(bars[0].date)}</text>
-            <text x="${fixed(x(bars.length - 1))}" y="${height - 10}" text-anchor="end" font-size="11" fill="var(--muted)">${escapeHtml(lastDate)}</text>
+            <text x="${pad.l - 6}" y="${fixed(y(max))}" text-anchor="end" font-size="11" fill="var(--muted-foreground)">${num(max)}</text>
+            <text x="${pad.l - 6}" y="${fixed(y(min))}" text-anchor="end" font-size="11" fill="var(--muted-foreground)">${num(min)}</text>
+            <text x="${fixed(x(0))}" y="${height - 10}" font-size="11" fill="var(--muted-foreground)">${escapeHtml(bars[0].date)}</text>
+            <text x="${fixed(x(bars.length - 1))}" y="${height - 10}" text-anchor="end" font-size="11" fill="var(--muted-foreground)">${escapeHtml(lastDate)}</text>
           </svg>
           <p class="hint">Daily high, low, and close in rupees. The coloured line is the pattern. The dashed line is the trigger at ${num(chart.trigger)}. Source: Yahoo Finance.</p>
         </article>`;
@@ -891,7 +891,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <button type="button" class="secondary" id="refresh-profile">Refresh</button>
         </div>
         <p class="hint">${escapeHtml(report.note || "")}</p>
-        <div class="row" style="margin-top: 12px;">
+        <div class="row stack-gap">
           <input id="profile-find" type="text" placeholder="Find a name" autocomplete="off" maxlength="32" />
         </div>
         <div class="scan-split">
@@ -1567,15 +1567,15 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Sector rotation versus ${escapeHtml(report.benchmark?.name || "the benchmark")}. Right is ahead on the quarter. Up is ahead on the week.">
             <line x1="${fixed(zeroX)}" y1="${pad.t}" x2="${fixed(zeroX)}" y2="${height - pad.b}" stroke="var(--line)"></line>
             <line x1="${pad.l}" y1="${fixed(zeroY)}" x2="${width - pad.r}" y2="${fixed(zeroY)}" stroke="var(--line)"></line>
-            <text x="${pad.l + 6}" y="${pad.t + 14}" font-size="12" fill="var(--muted)">Improving</text>
-            <text x="${width - pad.r - 6}" y="${pad.t + 14}" text-anchor="end" font-size="12" fill="var(--muted)">Leading</text>
-            <text x="${pad.l + 6}" y="${height - pad.b - 8}" font-size="12" fill="var(--muted)">Lagging</text>
-            <text x="${width - pad.r - 6}" y="${height - pad.b - 8}" text-anchor="end" font-size="12" fill="var(--muted)">Weakening</text>
+            <text x="${pad.l + 6}" y="${pad.t + 14}" font-size="12" fill="var(--muted-foreground)">Improving</text>
+            <text x="${width - pad.r - 6}" y="${pad.t + 14}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">Leading</text>
+            <text x="${pad.l + 6}" y="${height - pad.b - 8}" font-size="12" fill="var(--muted-foreground)">Lagging</text>
+            <text x="${width - pad.r - 6}" y="${height - pad.b - 8}" text-anchor="end" font-size="12" fill="var(--muted-foreground)">Weakening</text>
             ${marks}
-            <text x="${pad.l}" y="${height - 12}" font-size="11" fill="var(--muted)">Quarter ${signed(minX)}</text>
-            <text x="${width - pad.r}" y="${height - 12}" text-anchor="end" font-size="11" fill="var(--muted)">Quarter ${signed(maxX)}</text>
-            <text x="6" y="${fixed(y(maxY))}" font-size="11" fill="var(--muted)">${signed(maxY)}</text>
-            <text x="6" y="${fixed(y(minY))}" font-size="11" fill="var(--muted)">${signed(minY)}</text>
+            <text x="${pad.l}" y="${height - 12}" font-size="11" fill="var(--muted-foreground)">Quarter ${signed(minX)}</text>
+            <text x="${width - pad.r}" y="${height - 12}" text-anchor="end" font-size="11" fill="var(--muted-foreground)">Quarter ${signed(maxX)}</text>
+            <text x="6" y="${fixed(y(maxY))}" font-size="11" fill="var(--muted-foreground)">${signed(maxY)}</text>
+            <text x="6" y="${fixed(y(minY))}" font-size="11" fill="var(--muted-foreground)">${signed(minY)}</text>
           </svg>
           <p class="hint">Each dot is one sector. Right of the upright line, the quarter is ahead of the ${escapeHtml(report.benchmark?.name || "benchmark")}. Above the level line, the week is ahead. The numbers are percentage points versus that benchmark.</p>
         </div>`;
@@ -1641,7 +1641,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           </table>
         </div>
         <h2 id="sector-names">All F&amp;O names</h2>
-        <div class="row" style="margin-top: 12px;">
+        <div class="row stack-gap">
           <input id="sector-find" type="text" placeholder="Find a name or a sector" autocomplete="off" maxlength="40" />
         </div>
         <div class="table-wrap">
@@ -1770,8 +1770,13 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       document.querySelector("#theme-light")?.setAttribute("aria-pressed", dark ? "false" : "true");
     }
     function setTheme(next) {
-      if (next === "dark") document.documentElement.dataset.theme = "dark";
-      else delete document.documentElement.dataset.theme;
+      if (next === "dark") {
+        document.documentElement.dataset.theme = "dark";
+        document.documentElement.classList.add("dark");
+      } else {
+        delete document.documentElement.dataset.theme;
+        document.documentElement.classList.remove("dark");
+      }
       try { localStorage.setItem("desk-theme", next); } catch {}
       paintThemeToggle();
       toast(next === "dark" ? "Dark theme" : "Light theme");
@@ -2257,7 +2262,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       }
       const kebab = document.createElement("div");
       kebab.className = "kebab";
-      kebab.innerHTML = `<button type="button" aria-label="More actions" aria-expanded="false">⋯</button><div class="kebab-menu" hidden><button type="button" data-act="watch">Add to watchlist</button><button type="button" data-act="copy">Copy the board name</button></div>`;
+      kebab.innerHTML = `<button type="button" aria-label="More actions" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button><div class="kebab-menu" hidden><button type="button" data-act="watch">Add to watchlist</button><button type="button" data-act="copy">Copy the board name</button></div>`;
       head.appendChild(kebab);
       const kebabButton = kebab.querySelector("button");
       const kebabMenu = kebab.querySelector(".kebab-menu");

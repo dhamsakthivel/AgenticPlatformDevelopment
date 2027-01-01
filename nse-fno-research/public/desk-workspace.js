@@ -192,7 +192,9 @@
     const button = document.querySelector("#sidebar-collapse");
     if (button) {
       button.setAttribute("aria-pressed", collapsed ? "true" : "false");
-      button.textContent = collapsed ? "⟩" : "⟨";
+      button.innerHTML = collapsed
+        ? `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`
+        : `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>`;
     }
   }
   setSidebar(document.documentElement.dataset.sidebar === "collapsed");
@@ -517,13 +519,13 @@
         <button type="button" class="secondary" id="save-export">Export summary</button>
       </form>
       <textarea id="save-body" placeholder="Research note"></textarea>
-      <div class="compare-grid" style="margin-top:12px;">
+      <div class="compare-grid stack-gap">
         <input id="compare-a" placeholder="Compare symbol" maxlength="32" />
         <input id="compare-b" placeholder="With symbol" maxlength="32" />
       </div>
-      <button type="button" class="secondary" id="compare-run" style="margin-top:8px;">Compare</button>
+      <button type="button" class="secondary watch-add" id="compare-run">Compare</button>
       <div id="compare-out"></div>
-      <div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>Title</th><th>Symbol</th><th>Saved</th><th></th></tr></thead><tbody>
+      <div class="table-wrap stack-gap"><table><thead><tr><th>Title</th><th>Symbol</th><th>Saved</th><th></th></tr></thead><tbody>
         ${items.map((item, index) => `<tr><td>${app.escapeHtml(item.title)}</td><td>${item.symbol ? symbolButton(item.symbol) : "—"}</td><td>${app.escapeHtml(item.savedAt)}</td><td><button type="button" class="secondary" data-drop="${index}">Remove</button></td></tr>`).join("") || "<tr><td colspan='4'>No saved research yet.</td></tr>"}
       </tbody></table></div>`;
     board.querySelector("#save-form")?.addEventListener("submit", (event) => {

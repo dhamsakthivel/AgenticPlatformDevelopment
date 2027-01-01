@@ -6,13 +6,17 @@
   <title>NSE F&amp;O Intelligence Research Terminal</title>
   <script>
     try {
-      if (localStorage.getItem("desk-theme") === "dark") document.documentElement.dataset.theme = "dark";
+      if (localStorage.getItem("desk-theme") === "dark") {
+        document.documentElement.dataset.theme = "dark";
+        document.documentElement.classList.add("dark");
+      }
       if (localStorage.getItem("desk-sidebar") === "collapsed") document.documentElement.dataset.sidebar = "collapsed";
     } catch {}
   </script>
+  <link rel="stylesheet" href="/tokens.css" />
   <style>
-    html, body { background: #F4F6FA; color-scheme: light; }
-    html[data-theme="dark"], html[data-theme="dark"] body { background: #0B1220; color-scheme: dark; }
+    html, body { background: var(--background); color-scheme: light; }
+    html[data-theme="dark"], html.dark, html[data-theme="dark"] body, html.dark body { background: var(--background); color-scheme: dark; }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -35,30 +39,30 @@
       <div class="ticker-track" id="ticker"><span class="tick">Loading the market ticker…</span></div>
     </div>
     <div class="command-tools">
-      <button type="button" class="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav">Boards</button>
-      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search stocks, boards, and research">Search <kbd>⌘K</kbd></button>
+      <button type="button" class="secondary menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="desk-nav"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg>Boards</button>
+      <button type="button" class="search-trigger" id="search-trigger" aria-label="Search stocks, boards, and research"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search <kbd>⌘K</kbd></button>
       <div class="segmented" role="group" aria-label="Theme">
         <button type="button" class="theme-choice tab" id="theme-dark" aria-pressed="false">Dark</button>
         <button type="button" class="theme-choice tab" id="theme-light" aria-pressed="true">Light</button>
       </div>
       <button type="button" class="market-badge closed" id="market-status" aria-expanded="false" aria-controls="market-pop">Market</button>
       <div class="popover" id="market-pop" hidden>
-        <p class="hint" style="margin:0 0 6px;">NSE cash session, India time</p>
-        <p style="margin:0;">Pre-market from 09:00. Live from 09:15 to 15:30. After hours after that. Weekends are closed.</p>
+        <p class="hint pop-lead">NSE cash session, India time</p>
+        <p class="pop-copy">Pre-market from 09:00. Live from 09:15 to 15:30. After hours after that. Weekends are closed.</p>
         <button type="button" class="secondary ticker-pause" id="ticker-pause" aria-pressed="false">Pause strip</button>
         <button type="button" class="secondary" id="ticker-config" aria-expanded="false" aria-controls="ticker-menu">Ticker instruments</button>
         <div id="ticker-menu" class="ticker-menu" hidden></div>
       </div>
-      <button type="button" class="secondary icon-btn" id="notify-toggle" aria-expanded="false" aria-controls="notify-pop" aria-label="Notifications">Alerts</button>
+      <button type="button" class="secondary icon-btn" id="notify-toggle" aria-expanded="false" aria-controls="notify-pop" aria-label="Notifications"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Alerts</button>
       <div class="popover notify-pop" id="notify-pop" hidden>
-        <p class="hint" style="margin:0 0 6px;">Desk alerts</p>
+        <p class="hint pop-lead">Desk alerts</p>
         <ul class="notify-list" id="notify-list"><li class="hint">No desk alerts yet.</li></ul>
       </div>
       <button type="button" class="secondary icon-btn" id="account-toggle" aria-expanded="false" aria-controls="account-pop">Research</button>
       <div class="popover" id="account-pop" hidden>
-        <p style="margin:0 0 6px;"><strong>Research session</strong></p>
-        <p class="hint" style="margin:0;">This terminal reads market figures. It does not place orders.</p>
-        <p class="hint" id="data-status" style="margin:8px 0 0;">Checking the desk…</p>
+        <p class="pop-lead"><strong>Research session</strong></p>
+        <p class="hint pop-copy">This terminal reads market figures. It does not place orders.</p>
+        <p class="hint stack-gap" id="data-status">Checking the desk…</p>
       </div>
       <button type="button" class="secondary ask-toggle" id="ask-toggle" aria-expanded="false">Ask</button>
     </div>
@@ -79,7 +83,7 @@
     <aside>
       <div class="rail-head">
         <p class="rail-label">Workspace</p>
-        <button type="button" class="secondary sidebar-collapse" id="sidebar-collapse" aria-pressed="false" aria-label="Collapse sidebar">⟨</button>
+            <button type="button" class="secondary sidebar-collapse" id="sidebar-collapse" aria-pressed="false" aria-label="Collapse sidebar"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
       </div>
       <nav class="nav" id="desk-nav" aria-label="Desk boards">
         <div class="nav-group">
@@ -148,9 +152,9 @@
         </div>
         <p class="hint cta-note">Research context, not an order.</p>
       </form>
-      <p class="hint" style="margin-top: 12px;">Watchlist</p>
+      <p class="hint stack-gap">Watchlist</p>
       <div class="chips" id="chips"></div>
-      <button type="button" class="link" id="watch-add" style="margin-top:8px;">Add the loaded name</button>
+      <button type="button" class="link watch-add" id="watch-add">Add the loaded name</button>
     </aside>
     <section class="board" id="board" aria-live="polite">
       <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -183,8 +187,8 @@
   </aside>
   <div class="scrim" id="scrim" hidden></div>
   <div class="palette" id="palette" role="dialog" aria-modal="true" aria-labelledby="palette-title" hidden>
-    <p id="palette-title" class="hint" style="margin:0 0 6px;">Search stocks, boards, and research</p>
-    <input id="palette-input" type="search" placeholder="Symbol, company, sector, or board" autocomplete="off" />
+    <p id="palette-title" class="hint pop-lead">Search stocks, boards, and research</p>
+    <input id="palette-input" type="search" placeholder="Symbol, company, sector, or board" autocomplete="off" aria-label="Search stocks, boards, and research" />
     <ul class="palette-list" id="palette-list" role="listbox"></ul>
   </div>
   <div class="chart-expand" id="chart-expand" hidden>

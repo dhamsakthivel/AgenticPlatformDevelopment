@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "./tokens.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,12 +14,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{if(localStorage.getItem("desk-theme")==="dark")document.documentElement.dataset.theme="dark";if(localStorage.getItem("desk-sidebar")==="collapsed")document.documentElement.dataset.sidebar="collapsed"}catch(e){}`,
+            __html: `try{if(localStorage.getItem("desk-theme")==="dark"){document.documentElement.dataset.theme="dark";document.documentElement.classList.add("dark")}if(localStorage.getItem("desk-sidebar")==="collapsed")document.documentElement.dataset.sidebar="collapsed"}catch(e){}`,
           }}
         />
         <style
           dangerouslySetInnerHTML={{
-            __html: `html,body{background:#F4F6FA;color-scheme:light}html[data-theme="dark"],html[data-theme="dark"] body{background:#0B1220;color-scheme:dark}`,
+            __html: `html,body{background:var(--background);color-scheme:light}html[data-theme="dark"],html.dark,html[data-theme="dark"] body,html.dark body{background:var(--background);color-scheme:dark}`,
           }}
         />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
