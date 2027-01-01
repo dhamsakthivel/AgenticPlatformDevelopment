@@ -8,7 +8,7 @@ import { suggestOptionBuy, type BuyQuote } from "./optionbuy.js";
 import { historyStrike, loadBhavcopy, optionClose, type HistoryResult, type HistoryStrike } from "./sarhistory.js";
 import { dailyBars } from "./stage2.js";
 
-export const SAR_RULE = 5;
+export const SAR_RULE = 6;
 const STEP = 0.02;
 const MAX_AF = 0.2;
 const TOP = 3;
@@ -45,6 +45,7 @@ export type SarHour = {
   startedToday: boolean;
   entryValue: number | null;
   exitValue: number | null;
+  reading: string | null;
   detail: string;
 };
 
@@ -239,43 +240,40 @@ export function hourlyBars(ticks: { time: number; price: number }[]): SarBar[] {
   return [...buckets.values()];
 }
 
+export function optionTrendReading(optionSide: "call" | "put", trend: "up" | "down"): string {
+  const name = optionSide === "call" ? "CE" : "PE";
+  if (trend === "up") return `Buy and hold the ${name} for target`;
+  return `Exit the ${name}`;
+}
+
+function hourBlank(identifier: string, detail: string, price: number | null = null, bars = 0): SarHour {
+  return { identifier, side: null, sar: null, price, bars, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, reading: null, detail };
+}
+
 async function hourRead(symbol: string, strike: SarStrike): Promise<SarHour> {
   const label = `${strike.side === "call" ? "Call" : "Put"} ${strike.enterStrike}`;
   if (strike.enterStrike === null) {
-    return { identifier: "", side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: `${label} has no enter strike for the 1-hour check.` };
+    return hourBlank("", `${label} has no enter strike for the 1-hour check.`);
   }
   const identifier = optionIdentifier(symbol, strike.expiry, strike.side, strike.enterStrike);
   if (!identifier) {
-    return { identifier: "", side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: `${label} expiry could not be read for the 1-hour chart.` };
+    return hourBlank("", `${label} expiry could not be read for the 1-hour chart.`);
   }
   const chart = await optionIntraday(identifier);
   if ("error" in chart) {
-    return { identifier, side: null, sar: null, price: null, bars: 0, barsInTrend: null, downtrend: false, alert: false, startedToday: false, entryValue: null, exitValue: null, detail: chart.error };
+    return hourBlank(identifier, chart.error);
   }
   const bars = hourlyBars(chart.ticks);
   const point = parabolicSar(bars);
   const last = bars[bars.length - 1];
   if (!point || !last) {
-    return {
-      identifier,
-      side: null,
-      sar: null,
-      price: last ? round(last.close) : null,
-      bars: bars.length,
-      barsInTrend: null,
-      downtrend: false,
-      alert: false,
-      startedToday: false,
-      entryValue: null,
-      exitValue: null,
-      detail: `${label} has ${bars.length} hourly bars. The 1-hour SAR needs 5.`,
-    };
+    return hourBlank(identifier, `${label} has ${bars.length} hourly bars. The 1-hour SAR needs 5.`, last ? round(last.close) : null, bars.length);
   }
   const downtrend = point.side === "down" && last.close < point.sar;
-  const expected = strike.side === "call" ? "up" : "down";
-  const startedToday = point.side === expected && point.barsInTrend < bars.length;
+  const startedToday = point.barsInTrend < bars.length;
   const startBar = bars[bars.length - point.barsInTrend];
   const entryValue = startedToday && startBar ? round(startBar.close) : null;
+  const reading = optionTrendReading(strike.side, point.side);
   return {
     identifier,
     side: point.side,
@@ -288,9 +286,10 @@ async function hourRead(symbol: string, strike: SarStrike): Promise<SarHour> {
     startedToday,
     entryValue,
     exitValue: startedToday ? point.sar : null,
+    reading,
     detail: startedToday
-      ? `${label} 1-hour ${point.side === "up" ? "uptrend" : "downtrend"} started today. Entry ${entryValue}. Exit ${point.sar} when the trend vanishes.`
-      : `${label} 1-hour ${point.side === "up" ? "uptrend" : "downtrend"} was already in place at the open. Last ${round(last.close)}, SAR ${point.sar}.`,
+      ? `${label} price ${round(last.close)} is in a 1-hour ${point.side === "up" ? "uptrend" : "downtrend"} that started today. ${reading}. Entry ${entryValue}. Exit ${point.sar} when the trend vanishes.`
+      : `${label} price ${round(last.close)} is in a 1-hour ${point.side === "up" ? "uptrend" : "downtrend"} that was already in place at the open. ${reading}. SAR ${point.sar}.`,
   };
 }
 
@@ -311,7 +310,7 @@ export async function attachHourChecks(rows: SarRow[]): Promise<string[]> {
     if (row.hour.alert) {
       const option = row.strike.side === "call" ? "Call" : "Put";
       const trend = row.hour.side === "up" ? "uptrend" : "downtrend";
-      alerts.push(`${row.symbol} ${option} ${row.strike.enterStrike} 1-hour ${trend} started today. Entry ${row.hour.entryValue}. Exit ${row.hour.exitValue} when the trend vanishes.`);
+      alerts.push(`${row.symbol} ${option} ${row.strike.enterStrike} price ${row.hour.price} 1-hour ${trend} started today. ${row.hour.reading}. Entry ${row.hour.entryValue}. Exit ${row.hour.exitValue} when the trend vanishes.`);
     }
   });
   return alerts;
@@ -505,7 +504,7 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
     const alerts = started.map((row) => {
       const option = row.strike?.side === "call" ? "Call" : "Put";
       const trend = row.hour?.side === "up" ? "uptrend" : "downtrend";
-      return `${row.symbol} ${option} ${row.strike?.enterStrike} 1-hour ${trend} started today. Entry ${row.hour?.entryValue}. Exit ${row.hour?.exitValue} when the trend vanishes.`;
+      return `${row.symbol} ${option} ${row.strike?.enterStrike} price ${row.hour?.price} 1-hour ${trend} started today. ${row.hour?.reading}. Entry ${row.hour?.entryValue}. Exit ${row.hour?.exitValue} when the trend vanishes.`;
     });
     return {
       ok: true,
@@ -519,7 +518,7 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       started,
       alerts,
       prior: await priorSessions(charts),
-      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. The second section keeps a watchlist option only when its NSE 1-hour SAR uptrend or downtrend started today. Entry value is the option premium on the hourly bar where that trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
+      note: "The watchlist is the top 3 Parabolic SAR uptrend stocks and the top 3 downtrend stocks, ranked by how far the last close is from the SAR. The second section keeps a watchlist option only when its own NSE 1-hour premium trend started today, and it shows that option price and trend. A PE or CE uptrend means buy and hold that option for the target. A PE or CE downtrend means exit that option. Entry value is the option premium on the hourly bar where the trend started. Exit value is the option's 1-hour SAR, the premium level where the trend vanishes. The prior two sessions replay the same top 3 watchlist. This is research context, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Parabolic SAR scan failed.";
