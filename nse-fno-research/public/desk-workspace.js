@@ -230,6 +230,9 @@
     if (!list) return;
     list.innerHTML = alerts.slice(0, 8).map((item) => `<li>${app.escapeHtml(item)}</li>`).join("");
   }
+  document.addEventListener("desk-alert", (event) => {
+    if (typeof event.detail === "string") pushAlert(event.detail);
+  });
   const banner = document.querySelector("#alarm-banner");
   if (banner) {
     new MutationObserver(() => {

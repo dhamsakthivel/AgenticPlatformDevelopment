@@ -3,11 +3,12 @@
 // The labels are a research brief, not an order.
 
 import { fnoBook } from "./morning.js";
-import { optionBookFor } from "./optionchain.js";
+import { optionBookFor, optionIntraday } from "./optionchain.js";
 import { suggestOptionBuy, type BuyQuote } from "./optionbuy.js";
+import { historyStrike, loadBhavcopy, optionClose, type HistoryResult, type HistoryStrike } from "./sarhistory.js";
 import { dailyBars } from "./stage2.js";
 
-export const SAR_RULE = 1;
+export const SAR_RULE = 3;
 const STEP = 0.02;
 const MAX_AF = 0.2;
 const TOP = 3;
@@ -32,6 +33,17 @@ export type SarStrike = {
   reason: string;
 };
 
+export type SarHour = {
+  identifier: string;
+  side: "up" | "down" | null;
+  sar: number | null;
+  price: number | null;
+  bars: number;
+  downtrend: boolean;
+  alert: boolean;
+  detail: string;
+};
+
 export type SarRow = {
   rank: number;
   symbol: string;
@@ -43,6 +55,26 @@ export type SarRow = {
   side: "up" | "down";
   strike: SarStrike | null;
   strikeError: string | null;
+  hour: SarHour | null;
+};
+
+export type SarHistoryRow = {
+  rank: number;
+  symbol: string;
+  sector: string;
+  price: number;
+  sar: number;
+  gapPercent: number;
+  side: "up" | "down";
+  strike: HistoryStrike;
+  result: HistoryResult | null;
+};
+
+export type SarPrior = {
+  session: string;
+  uptrend: SarHistoryRow[];
+  downtrend: SarHistoryRow[];
+  summary: string;
 };
 
 export type SarReport = {
@@ -54,6 +86,8 @@ export type SarReport = {
   missed: number;
   uptrend: SarRow[];
   downtrend: SarRow[];
+  alerts: string[];
+  prior: SarPrior[];
   note: string;
 };
 
@@ -166,6 +200,98 @@ async function strikeFor(symbol: string, side: "up" | "down", sar: number): Prom
   };
 }
 
+const MONTHS: Record<string, string> = {
+  Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06",
+  Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12",
+};
+
+export function optionIdentifier(symbol: string, expiry: string, side: "call" | "put", strike: number): string | null {
+  const match = /^(\d{2})-([A-Za-z]{3})-(\d{4})$/.exec(expiry);
+  const month = match ? MONTHS[match[2]] : null;
+  if (!match || !month || !(strike > 0)) return null;
+  const kind = side === "call" ? "CE" : "PE";
+  return `OPTSTK${symbol.toUpperCase()}${match[1]}-${month}-${match[3]}${kind}${strike.toFixed(2)}`;
+}
+
+export function hourlyBars(ticks: { time: number; price: number }[]): SarBar[] {
+  const buckets = new Map<string, SarBar>();
+  for (const tick of ticks) {
+    if (!(tick.price > 0) || !Number.isFinite(tick.time)) continue;
+    const clock = new Date(tick.time);
+    const hour = clock.getUTCHours();
+    const minute = clock.getUTCMinutes();
+    if (hour < 9 || (hour === 9 && minute < 15) || hour > 15 || (hour === 15 && minute > 45)) continue;
+    const key = `${clock.getUTCFullYear()}-${clock.getUTCMonth()}-${clock.getUTCDate()}-${hour}`;
+    const bar = buckets.get(key);
+    if (!bar) buckets.set(key, { high: tick.price, low: tick.price, close: tick.price });
+    else {
+      bar.high = Math.max(bar.high, tick.price);
+      bar.low = Math.min(bar.low, tick.price);
+      bar.close = tick.price;
+    }
+  }
+  return [...buckets.values()];
+}
+
+async function hourRead(symbol: string, strike: SarStrike): Promise<SarHour> {
+  const label = `${strike.side === "call" ? "Call" : "Put"} ${strike.enterStrike}`;
+  if (strike.enterStrike === null) {
+    return { identifier: "", side: null, sar: null, price: null, bars: 0, downtrend: false, alert: false, detail: `${label} has no enter strike for the 1-hour check.` };
+  }
+  const identifier = optionIdentifier(symbol, strike.expiry, strike.side, strike.enterStrike);
+  if (!identifier) {
+    return { identifier: "", side: null, sar: null, price: null, bars: 0, downtrend: false, alert: false, detail: `${label} expiry could not be read for the 1-hour chart.` };
+  }
+  const chart = await optionIntraday(identifier);
+  if ("error" in chart) {
+    return { identifier, side: null, sar: null, price: null, bars: 0, downtrend: false, alert: false, detail: chart.error };
+  }
+  const bars = hourlyBars(chart.ticks);
+  const point = parabolicSar(bars);
+  const last = bars[bars.length - 1];
+  if (!point || !last) {
+    return {
+      identifier,
+      side: null,
+      sar: null,
+      price: last ? round(last.close) : null,
+      bars: bars.length,
+      downtrend: false,
+      alert: false,
+      detail: `${label} has ${bars.length} hourly bars. The 1-hour SAR needs 5.`,
+    };
+  }
+  const downtrend = point.side === "down" && last.close < point.sar;
+  return {
+    identifier,
+    side: point.side,
+    sar: point.sar,
+    price: round(last.close),
+    bars: bars.length,
+    downtrend,
+    alert: downtrend,
+    detail: downtrend
+      ? `${label} is in a 1-hour SAR downtrend. Last ${round(last.close)}, SAR ${point.sar}.`
+      : `${label} 1-hour SAR is ${point.side}. Last ${round(last.close)}, SAR ${point.sar}.`,
+  };
+}
+
+export async function attachHourChecks(rows: SarRow[]): Promise<string[]> {
+  const alerts: string[] = [];
+  await pool(rows, 3, async (row) => {
+    if (!row.strike) {
+      row.hour = null;
+      return;
+    }
+    row.hour = await hourRead(row.symbol, row.strike);
+    if (row.hour.alert) {
+      const option = row.strike.side === "call" ? "CE" : "PE";
+      alerts.push(`${row.symbol} ${option} ${row.strike.enterStrike} is in a 1-hour downtrend. Daily SAR is ${row.side === "up" ? "up" : "down"}.`);
+    }
+  });
+  return alerts;
+}
+
 async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
   let cursor = 0;
   async function worker(): Promise<void> {
@@ -178,10 +304,119 @@ async function pool<T>(items: T[], limit: number, task: (item: T) => Promise<voi
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
+function sliceThrough(bars: SarBar[], dates: string[], session: string): SarBar[] {
+  const kept: SarBar[] = [];
+  for (let index = 0; index < bars.length; index += 1) {
+    if (dates[index] && dates[index] <= session) kept.push(bars[index]);
+  }
+  return kept;
+}
+
+async function priorSessions(
+  charts: { symbol: string; sector: string; bars: SarBar[]; dates: string[] }[],
+): Promise<SarPrior[]> {
+  const counts = new Map<string, number>();
+  for (const chart of charts) {
+    const last = chart.dates[chart.dates.length - 1];
+    if (last) counts.set(last, (counts.get(last) ?? 0) + 1);
+  }
+  const latest = [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0];
+  const calendar = charts.find((chart) => chart.dates[chart.dates.length - 1] === latest)?.dates.filter(Boolean) ?? [];
+  const sessions = calendar.slice(-3, -1);
+  if (!latest || sessions.length === 0) return [];
+  const latestBook = await loadBhavcopy(latest);
+  const prior: SarPrior[] = [];
+  for (const session of sessions) {
+    const day = await loadBhavcopy(session);
+    if (!day) continue;
+    const ranked: Omit<SarHistoryRow, "rank" | "strike" | "result">[] = [];
+    for (const chart of charts) {
+      const bars = sliceThrough(chart.bars, chart.dates, session);
+      if (bars.length < 30) continue;
+      const point = parabolicSar(bars);
+      const last = bars[bars.length - 1];
+      if (!point || !last || !(last.close > 0)) continue;
+      if (point.side === "up" && !(last.close > point.sar)) continue;
+      if (point.side === "down" && !(last.close < point.sar)) continue;
+      ranked.push({
+        symbol: chart.symbol,
+        sector: chart.sector,
+        price: round(last.close),
+        sar: point.sar,
+        gapPercent: round(((last.close - point.sar) / last.close) * 100),
+        side: point.side,
+      });
+    }
+    const pick = (side: "up" | "down") => {
+      const rows = ranked
+        .filter((row) => row.side === side)
+        .sort((left, right) => (side === "up" ? right.gapPercent - left.gapPercent : left.gapPercent - right.gapPercent));
+      const picked: SarHistoryRow[] = [];
+      for (const row of rows) {
+        if (picked.length >= TOP) break;
+        const strike = historyStrike(day, row.symbol, row.side, row.sar);
+        if (!strike) continue;
+        picked.push({ ...row, rank: picked.length + 1, strike, result: scoreHistory(charts, row, strike, session, latest, latestBook) });
+      }
+      return picked;
+    };
+    const uptrend = pick("up");
+    const downtrend = pick("down");
+    const scored = [...uptrend, ...downtrend].filter((row) => row.result);
+    const withTrend = scored.filter((row) => (row.result?.directionMovePercent ?? 0) > 0).length;
+    const optionMoves = scored.map((row) => row.result?.optionMovePercent).filter((value): value is number => value !== null && value !== undefined);
+    const avgOption = optionMoves.length ? round(optionMoves.reduce((sum, value) => sum + value, 0) / optionMoves.length) : null;
+    prior.push({
+      session,
+      uptrend,
+      downtrend,
+      summary: scored.length
+        ? `Through ${latest}: ${withTrend} of ${scored.length} moved with the SAR side.${avgOption === null ? "" : ` Average enter-option change ${avgOption > 0 ? "+" : ""}${avgOption}%.`}`
+        : `No later session is available to score ${session}.`,
+    });
+  }
+  return prior;
+}
+
+function scoreHistory(
+  charts: { symbol: string; bars: SarBar[]; dates: string[] }[],
+  row: { symbol: string; price: number; side: "up" | "down" },
+  strike: HistoryStrike,
+  session: string,
+  latest: string,
+  latestBook: Awaited<ReturnType<typeof loadBhavcopy>>,
+): HistoryResult | null {
+  const chart = charts.find((item) => item.symbol === row.symbol);
+  if (!chart) return null;
+  const later: SarBar[] = [];
+  for (let index = 0; index < chart.bars.length; index += 1) {
+    if (chart.dates[index] > session) later.push(chart.bars[index]);
+  }
+  const last = later[later.length - 1];
+  if (!last) return null;
+  const stockMovePercent = round(((last.close - row.price) / row.price) * 100);
+  const directionMovePercent = row.side === "up" ? stockMovePercent : round(-stockMovePercent);
+  const now = parabolicSar(chart.bars);
+  const hitExit = row.side === "up" ? later.some((bar) => bar.low <= strike.exitStrike) : later.some((bar) => bar.high >= strike.exitStrike);
+  const enterNow = latestBook ? optionClose(latestBook, row.symbol, strike) : null;
+  return {
+    through: latest,
+    sessions: later.length,
+    stockClose: round(last.close),
+    stockMovePercent,
+    directionMovePercent,
+    reversed: Boolean(now && now.side !== row.side),
+    hitExit,
+    enterPremiumNow: enterNow,
+    optionMovePercent: enterNow !== null && strike.enterPremium > 0 ? round(((enterNow - strike.enterPremium) / strike.enterPremium) * 100) : null,
+  };
+}
+
 export async function sarReport(): Promise<SarReport | SarFailure> {
   try {
     const book = fnoBook();
-    const found: Omit<SarRow, "rank" | "strike" | "strikeError">[] = [];
+    const found: Omit<SarRow, "rank" | "strike" | "strikeError" | "hour">[] = [];
+    const charts: { symbol: string; sector: string; bars: SarBar[]; dates: string[] }[] = [];
     let missed = 0;
     let asOf: string | null = null;
     await pool(book, 6, async (name) => {
@@ -189,6 +424,9 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       if ("error" in chart || chart.bars.length < 30) {
         missed += 1;
         return;
+      }
+      if (chart.dates.length === chart.bars.length) {
+        charts.push({ symbol: name.symbol, sector: name.sector, bars: chart.bars, dates: chart.dates });
       }
       const point = parabolicSar(chart.bars);
       const last = chart.bars[chart.bars.length - 1];
@@ -228,11 +466,22 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
           rank: picked.length + 1,
           strike: read.strike,
           strikeError: null,
+          hour: null,
         });
       }
       return picked;
     };
 
+    const upRows = await finish(uptrend);
+    const downRows = await finish(downtrend);
+    await attachHourChecks(upRows);
+    await attachHourChecks(downRows);
+    const alerts = [...upRows, ...downRows]
+      .filter((row) => row.hour?.alert && row.strike)
+      .map((row) => {
+        const option = row.strike?.side === "call" ? "CE" : "PE";
+        return `${row.symbol} ${option} ${row.strike?.enterStrike} is in a 1-hour downtrend. Daily SAR is ${row.side === "up" ? "up" : "down"}.`;
+      });
     return {
       ok: true,
       ruleVersion: SAR_RULE,
@@ -240,9 +489,11 @@ export async function sarReport(): Promise<SarReport | SarFailure> {
       asOf,
       scanned: found.length,
       missed,
-      uptrend: await finish(uptrend),
-      downtrend: await finish(downtrend),
-      note: "Parabolic SAR uses a 0.02 step and a 0.20 cap on daily bars. An uptrend has the last close above the SAR. A downtrend has the last close below it. The three names on each side are the furthest from their SAR that also have an NSE option chain. The enter strike is the option-buy strike for that SAR side. The exit strike is the listed strike nearest the current SAR, the level where the trend would reverse. This is research context, not an order.",
+      uptrend: upRows,
+      downtrend: downRows,
+      alerts,
+      prior: await priorSessions(charts),
+      note: "Parabolic SAR uses a 0.02 step and a 0.20 cap on daily bars. An uptrend has the last close above the SAR. A downtrend has the last close below it. The three names on each side are the furthest from their SAR that also have an NSE option chain. The enter strike is the option-buy strike for that SAR side. The exit strike is the listed strike nearest the current SAR, the level where the trend would reverse. For each name, the matching CE or PE enter strike is checked on the NSE 1-hour chart. An alert is raised when that option is also in a 1-hour SAR downtrend. The prior two sessions replay the same list from that day's close and NSE bhavcopy, then score the stock and the enter option through the latest session. This is research context, not an order.",
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Parabolic SAR scan failed.";
