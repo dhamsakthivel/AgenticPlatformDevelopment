@@ -12,6 +12,7 @@
       --text-primary: #172033;
       --text-secondary: #334155;
       --text-muted: #64748B;
+      --text-header: #0B1220;
       --shell-bg: #101827;
       --shell-raised: #172438;
       --shell-sidebar: #142033;
@@ -86,6 +87,7 @@
       --text-primary: #F8FAFC;
       --text-secondary: #CBD5E1;
       --text-muted: #94A3B8;
+      --text-header: #FFFFFF;
       --shell-bg: #101827;
       --shell-raised: #172438;
       --shell-sidebar: #142033;
@@ -423,11 +425,11 @@
       z-index: 10;
       background: var(--bg-header);
       font-family: var(--sans);
-      font-size: 11px;
-      letter-spacing: 0.04em;
+      font-size: 12px;
+      letter-spacing: 0.03em;
       text-transform: uppercase;
-      color: var(--text-primary);
-      font-weight: 600;
+      color: var(--text-header);
+      font-weight: 700;
       cursor: pointer;
       border-bottom: 1.5px solid var(--border-thead);
     }
@@ -504,7 +506,7 @@
     .scan-pane th, .scan-pane td { padding: 8px 8px; }
     .scan-pane td.rank, .scan-pane th.rank { text-align: right; width: 28px; }
     .scan-pane td.rank { color: var(--text-muted); }
-    .scan-pane th.rank { color: var(--text-primary); }
+    .scan-pane th.rank { color: var(--text-header); }
     .volume-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-top: 8px; }
     .jumps { display: flex; flex-wrap: wrap; gap: 0; margin-top: 12px; border-bottom: 1px solid var(--border-divider); }
     .jumps a {
