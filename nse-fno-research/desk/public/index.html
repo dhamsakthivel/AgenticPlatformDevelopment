@@ -20,7 +20,7 @@
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/desk.css" />
 </head>
 <body>
@@ -72,12 +72,14 @@
       <li><button type="button" id="crumb-desk">Research terminal</button></li>
       <li><span id="crumb-board">Market overview</span></li>
     </ol>
-    <p class="purpose">Read the session figures, then open a name.</p>
   </div>
   <p class="alarm-banner" id="alarm-banner" role="status"></p>
   <div class="alarm-strip" id="alarm-strip">
     <button type="button" class="secondary" id="alarm-enable">Enable reversal alarm</button>
-    <span class="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
+    <details class="alarm-note">
+      <summary>How the reversal alarm is read</summary>
+      <span class="hint" id="alarm-status">Watching Nifty, Bank Nifty, and Sensex.</span>
+    </details>
   </div>
   <main class="workspace">
     <aside>
