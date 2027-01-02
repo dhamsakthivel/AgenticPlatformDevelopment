@@ -25,6 +25,45 @@ function json(status, body) {
   });
 }
 
+async function researchReport(symbol) {
+  const market = await loadModule("bot/lib/market.ts");
+  const moneycontrol = await loadModule("bot/lib/moneycontrol.ts");
+  const stage = await loadModule("bot/lib/stage2.ts");
+  const chain = await loadModule("bot/lib/optionchain.ts");
+  const volume = await loadModule("bot/lib/volume.ts");
+  const resolved = market.resolveSymbol(symbol);
+  const briefPromise = "ok" in resolved
+    ? Promise.resolve(resolved)
+    : resolved.kind === "index"
+      ? Promise.resolve({
+          ok: true,
+          applicable: false,
+          symbol: resolved.input,
+          reason: "An index does not have company news, bulk deals, or large deals. Ask for an NSE stock symbol.",
+        })
+      : moneycontrol.companyBrief(resolved.input);
+  const screenPromise = "ok" in resolved ? Promise.resolve(resolved) : stage.stageScreenFor(resolved);
+  const chainPromise = "ok" in resolved ? Promise.resolve(resolved) : chain.optionChainFor(resolved);
+  const volumePromise = volume.volumeDecision(symbol);
+  const [technicals, results, brief, screen, optionChain, volumeReport] = await Promise.all([
+    market.marketTechnicals(symbol),
+    market.publishedResults(symbol),
+    briefPromise,
+    screenPromise,
+    chainPromise,
+    volumePromise,
+  ]);
+  return {
+    ok: true,
+    market: { result: technicals },
+    results: { result: results },
+    brief,
+    screen,
+    optionChain,
+    volume: volumeReport,
+  };
+}
+
 async function readBody(request) {
   const raw = await request.text();
   if (raw.length > 32_000) {
@@ -313,41 +352,24 @@ export async function handleDesk(request, agent) {
       const body = await readBody(request);
       const symbol = typeof body.symbol === "string" ? body.symbol.trim() : "";
       if (!symbol) return json(400, { ok: false, error: "Enter a symbol." });
-      const market = await loadModule("bot/lib/market.ts");
-      const moneycontrol = await loadModule("bot/lib/moneycontrol.ts");
-      const stage = await loadModule("bot/lib/stage2.ts");
-      const chain = await loadModule("bot/lib/optionchain.ts");
-      const volume = await loadModule("bot/lib/volume.ts");
-      const resolved = market.resolveSymbol(symbol);
-      const briefPromise = "ok" in resolved
-        ? Promise.resolve(resolved)
-        : resolved.kind === "index"
-          ? Promise.resolve({
-              ok: true,
-              applicable: false,
-              symbol: resolved.input,
-              reason: "An index does not have company news, bulk deals, or large deals. Ask for an NSE stock symbol.",
-            })
-          : moneycontrol.companyBrief(resolved.input);
-      const screenPromise = "ok" in resolved ? Promise.resolve(resolved) : stage.stageScreenFor(resolved);
-      const chainPromise = "ok" in resolved ? Promise.resolve(resolved) : chain.optionChainFor(resolved);
-      const volumePromise = volume.volumeDecision(symbol);
-      const [technicals, results, brief, screen, optionChain, volumeReport] = await Promise.all([
-        market.marketTechnicals(symbol),
-        market.publishedResults(symbol),
-        briefPromise,
-        screenPromise,
-        chainPromise,
-        volumePromise,
-      ]);
+      return json(200, await researchReport(symbol));
+    }
+    if (request.method === "POST" && url.pathname === "/api/note") {
+      const body = await readBody(request);
+      const note = await loadModule("bot/lib/note.ts");
+      const question = typeof body.message === "string" ? body.message.split("\n")[0] : "";
+      const symbol = note.pickResearchSymbol(body.symbol, question);
+      if (!symbol) return json(400, { ok: false, error: "Name an NSE symbol, such as SWIGGY or NIFTY." });
+      const report = await researchReport(symbol);
+      const market = report.market?.result;
+      if (!market || market.ok === false) {
+        return json(502, { ok: false, error: market?.error || "The quote did not load." });
+      }
       return json(200, {
         ok: true,
-        market: { result: technicals },
-        results: { result: results },
-        brief,
-        screen,
-        optionChain,
-        volume: volumeReport,
+        symbol,
+        source: "desk",
+        text: note.researchNote(report, typeof body.message === "string" ? body.message : ""),
       });
     }
     if (request.method === "POST" && url.pathname === "/api/session") {

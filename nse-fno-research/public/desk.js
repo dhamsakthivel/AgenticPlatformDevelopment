@@ -5,6 +5,7 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     const symbolInput = document.querySelector("#symbol");
     let session = null;
     let streamAbort = null;
+    let askToken = 0;
 
     const watchKey = "desk-watchlist";
     function readWatchlist() {
@@ -57,10 +58,20 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
     });
     document.querySelector("#clear").addEventListener("click", () => {
       session = null;
+      askToken += 1;
       if (streamAbort) streamAbort.abort();
-      const note = document.querySelector("#note");
-      if (note) note.innerHTML = "<p class='hint'>Chat cleared. The next question starts a new agent session.</p>";
+      showAsk("<p class='hint'>Chat cleared. The next question starts a new note.</p>");
     });
+
+    function showAsk(html) {
+      const rail = document.querySelector("#ask-note");
+      const note = document.querySelector("#note");
+      if (rail) {
+        rail.innerHTML = html;
+        rail.scrollIntoView({ block: "nearest" });
+      }
+      if (note) note.innerHTML = html;
+    }
 
     function num(value, digits = 2) {
       if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
@@ -1430,52 +1441,81 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
       `;
     }
 
+    async function writeDeskNote(symbol, message) {
+      const response = await fetch("/api/note", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ symbol, message }),
+        signal: AbortSignal.timeout(60000),
+      });
+      const payload = await response.json();
+      if (!response.ok || payload.ok === false || !payload.text) {
+        throw new Error(payload.error || "The research note did not load.");
+      }
+      showAsk(renderNote(payload.text));
+      statusEl.innerHTML = "<strong>Desk ready</strong><br />The note uses the figures loaded for " + escapeHtml(payload.symbol || symbol) + ".";
+    }
+
     async function askAgent() {
-      const symbol = window.deskDetailSymbol || symbolInput.value.trim() || "the selected underlying";
+      const symbol = window.deskDetailSymbol || symbolInput.value.trim() || "";
       const custom = document.querySelector("#question").value.trim();
       const boardName = document.querySelector("#crumb-board")?.textContent || "the open board";
-      const context = `Context: board ${boardName}; selected name ${symbol}. Use only figures already on the desk or returned by the research tools. Separate source data, calculated metrics, and interpretation. Do not invent prices, news, or results. Do not place orders.`;
-      const message = `${custom || `Write an NSE F&O research note for ${symbol}. Cover published results, technical analysis, and the overall trend.`}\n\n${context}`;
-      const note = document.querySelector("#note");
+      const named = symbol || "the selected underlying";
+      const context = `Context: board ${boardName}; selected name ${named}. Use only figures already on the desk or returned by the research tools. Separate source data, calculated metrics, and interpretation. Do not invent prices, news, or results. Do not place orders.`;
+      const message = `${custom || `Write an NSE F&O research note for ${named}. Cover published results, technical analysis, and the overall trend.`}\n\n${context}`;
       const button = document.querySelector("#ask");
+      const token = ++askToken;
       button.disabled = true;
-      if (note) note.innerHTML = "<p class='hint'>The agent is writing…</p>";
+      showAsk("<p class='hint'>Writing the note…</p>");
       try {
-        const response = await fetch("/api/session", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            message,
-            sessionId: session?.sessionId,
-            continuationToken: session?.continuationToken,
-          }),
-        });
-        const payload = await response.json();
-        if (!response.ok || payload.ok === false) {
-          throw new Error(payload.message || payload.error || "The agent did not start a session.");
+        const written = await readAgentNote(message);
+        if (token !== askToken) return;
+        if (written) {
+          showAsk(renderNote(written));
+          statusEl.innerHTML = "<strong>Desk ready</strong><br />The research agent wrote the note.";
+          return;
         }
-        session = {
-          sessionId: payload.sessionId || session?.sessionId,
-          continuationToken: payload.continuationToken || session?.continuationToken,
-        };
-        await readStream(session.sessionId);
+        await writeDeskNote(symbol, message);
       } catch (error) {
-        if (note) note.innerHTML = `<p class="error">${escapeHtml(error.message || "The request failed.")}</p>`;
+        if (token !== askToken) return;
+        try {
+          await writeDeskNote(symbol, message);
+        } catch (fallback) {
+          if (token !== askToken) return;
+          showAsk(`<p class="error">${escapeHtml(fallback.message || error.message || "The request failed.")}</p>`);
+        }
       } finally {
-        button.disabled = false;
+        if (token === askToken) button.disabled = false;
       }
+    }
+
+    async function readAgentNote(message) {
+      const response = await fetch("/api/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          message,
+          sessionId: session?.sessionId,
+          continuationToken: session?.continuationToken,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.ok === false || (!payload.sessionId && !session?.sessionId)) return "";
+      session = {
+        sessionId: payload.sessionId || session?.sessionId,
+        continuationToken: payload.continuationToken || session?.continuationToken,
+      };
+      return readStream(session.sessionId);
     }
 
     async function readStream(sessionId) {
       if (streamAbort) streamAbort.abort();
       streamAbort = new AbortController();
-      const note = document.querySelector("#note");
       const response = await fetch(`/api/stream?sessionId=${encodeURIComponent(sessionId)}&startIndex=0`, {
         signal: streamAbort.signal,
       });
-      if (!response.ok || !response.body) {
-        throw new Error("The agent stream did not open.");
-      }
+      if (!response.ok || !response.body) return "";
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -1492,20 +1532,17 @@ const chips = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "INDIAV
           try { event = JSON.parse(line); } catch { continue; }
           if (event.type === "message.appended" || event.type === "message.completed") {
             text = event.data?.text || text;
-            if (note) note.innerHTML = renderNote(text);
+            if (text) showAsk(renderNote(text));
           }
-          if (event.type === "actions.requested" && note && !text) {
+          if (event.type === "actions.requested" && !text) {
             const names = (event.data?.calls || []).map((call) => call.name || call.toolName).filter(Boolean);
-            if (names.length) note.innerHTML = `<p class="hint">Calling ${escapeHtml(names.join(", "))}…</p>`;
+            if (names.length) showAsk(`<p class="hint">Calling ${escapeHtml(names.join(", "))}…</p>`);
           }
-          if (event.type === "turn.failed" || event.type === "session.failed") {
-            const message = event.data?.message || "The turn failed.";
-            if (note) note.innerHTML = `<p class="error">${escapeHtml(message)}</p>`;
-            return;
-          }
-          if (event.type === "turn.completed") return;
+          if (event.type === "turn.failed" || event.type === "session.failed") return "";
+          if (event.type === "turn.completed") return text;
         }
       }
+      return text;
     }
 
     fetch("/api/health").then((response) => response.json()).then(() => {
