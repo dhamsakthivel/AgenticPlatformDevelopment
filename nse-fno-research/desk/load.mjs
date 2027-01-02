@@ -5,6 +5,7 @@ import * as candleentry from "./generated/bot_lib_candleentry.mjs";
 import * as direction from "./generated/bot_lib_direction.mjs";
 import * as growth from "./generated/bot_lib_growth.mjs";
 import * as market from "./generated/bot_lib_market.mjs";
+import * as note from "./generated/bot_lib_note.mjs";
 import * as moneycontrol from "./generated/bot_lib_moneycontrol.mjs";
 import * as morning from "./generated/bot_lib_morning.mjs";
 import * as optionchain from "./generated/bot_lib_optionchain.mjs";
@@ -24,6 +25,7 @@ const built = {
   "bot/lib/direction.ts": direction,
   "bot/lib/growth.ts": growth,
   "bot/lib/market.ts": market,
+  "bot/lib/note.ts": note,
   "bot/lib/moneycontrol.ts": moneycontrol,
   "bot/lib/morning.ts": morning,
   "bot/lib/optionchain.ts": optionchain,

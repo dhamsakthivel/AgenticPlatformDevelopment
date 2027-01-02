@@ -152,7 +152,8 @@ export function DeskShell() {
               <button type="submit" id="ask">Write the note</button>
               <button type="button" className="secondary" id="clear">New chat</button>
             </div>
-            <p className="hint">The board uses the agent tools and does not need a model sign-in. The written note does. The assistant does not place orders.</p>
+            <div className="note ask-note" id="ask-note" aria-live="polite"><p className="hint">The note appears here. Name a symbol, or load one first.</p></div>
+            <p className="hint">The note uses the figures on this desk. The assistant does not place orders.</p>
           </form>
         </aside>
       </main>
